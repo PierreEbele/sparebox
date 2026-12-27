@@ -163,9 +163,13 @@ Sur le serveur, `sparebox machine remove NOM` coupe l'accès d'une machine immé
 
 `sparebox tray on` affiche une icône sur les bureaux qui les gèrent, comme KDE, tout de suite puis à chaque ouverture de session. `sparebox tray off` la retire, et `worker remove` aussi. Rien n'est ajouté à une machine sans votre demande.
 
-Cliquez sur l'icône, ou lancez `sparebox window`, pour ouvrir une petite fenêtre : allumer, mettre en pause ou couper, voir ce qui tourne et ce que cela utilise, arrêter un calcul, revoir les derniers et changer ce qui est prêté. Elle est en français ou en anglais, selon votre système.
+L'icône est un petit écran d'ordinateur : gris quand votre PC est libre, orange quand un agent l'utilise et rempli selon le processeur utilisé, barré quand sparebox est coupé. Un message vous prévient quand un agent commence, puis quand vous pouvez de nouveau éteindre le PC.
 
-La fenêtre est une page locale dans votre navigateur. Elle n'est servie que pendant qu'elle est ouverte, sur `127.0.0.1` et un port au hasard, avec un lien qui marche une seule fois, et elle refuse les demandes venues d'autres sites. Elle ne charge rien depuis Internet. Sur un ordinateur partagé avec des gens en qui vous n'avez pas confiance, sachez qu'un autre compte pourrait voir ce lien dans la liste des programmes au moment de l'ouverture.
+Cliquez sur l'icône pour ouvrir une petite fenêtre, recliquez pour la fermer. `sparebox window` l'ouvre aussi. Elle dit si vous pouvez éteindre le PC, ce qui tourne, et ce que cela a utilisé de processeur et de mémoire depuis cinq minutes. Vous pouvez y mettre en pause, couper, arrêter un calcul, revoir les derniers et changer ce qui est prêté. Elle est en français ou en anglais, selon votre système.
+
+La fenêtre a besoin de Python 3 et de PySide6 (`python3-pyside6.qtwidgets` sur Debian). Elle ne tourne que pendant qu'elle est ouverte ; l'icône seule prend environ 20 Mo. Certains bureaux Wayland choisissent eux-mêmes où la placer.
+
+Sans PySide6, ou avec `sparebox window --browser`, c'est une page locale dans votre navigateur. Cette page n'est servie que pendant qu'elle est ouverte, sur `127.0.0.1` et un port au hasard, avec un lien qui marche une seule fois, et elle refuse les demandes venues d'autres sites. Elle ne charge rien depuis Internet. Sur un ordinateur partagé avec des gens en qui vous n'avez pas confiance, sachez qu'un autre compte pourrait voir ce lien dans la liste des programmes au moment de l'ouverture.
 
 ## Réglages
 

@@ -163,9 +163,13 @@ On the server, `sparebox machine remove NAME` revokes a machine at once, even a 
 
 `sparebox tray on` puts an icon on desktops that support them, such as KDE, now and at each login. `sparebox tray off` takes it away, and so does `worker remove`. Nothing is added to a machine unless you ask.
 
-Click the icon, or run `sparebox window`, to open a small window: turn on, pause or turn off, see what is running and how much it uses, stop one job, look at the last ones, and change what is lent. It speaks English or French, like your system.
+The icon is a small computer screen: grey when your computer is free, orange when an agent is using it and filled with the processor used, crossed out when sparebox is off. A message tells you when an agent starts, and when you can turn the computer off again.
 
-The window is a local page in your browser. It is served only while it is open, on `127.0.0.1` and a random port, with a link that works once, and it refuses requests from other sites. It loads nothing from the Internet. On a computer shared with people you do not trust, know that another account could see that link in the list of processes while the window opens.
+Click the icon to open a small window, click again to close it. `sparebox window` opens it too. It says whether you can turn the computer off, what is running, and how much processor and memory it used in the last five minutes. From there you can pause, turn off, stop one job, look at the last ones, and change what is lent. It speaks English or French, like your system.
+
+The window needs Python 3 and PySide6 (`python3-pyside6.qtwidgets` on Debian). It runs only while it is open; the icon alone takes about 20 MB. Some Wayland desktops choose where the window goes.
+
+Without PySide6, or with `sparebox window --browser`, it is a local page in your browser. That page is served only while it is open, on `127.0.0.1` and a random port, with a link that works once, and it refuses requests from other sites. It loads nothing from the Internet. On a computer shared with people you do not trust, know that another account could see that link in the list of processes while the page opens.
 
 ## Settings
 
