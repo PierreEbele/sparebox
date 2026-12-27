@@ -308,3 +308,18 @@ func (s *Store) wakeFailed(name, why string) {
 	w.Next = w.Failed.Add(min(pause, wakeLongest))
 	s.saveWaking(name, w)
 }
+
+// arrives notes that a machine came back while someone was waking it up. Call it before its first beat
+// is written: the waker forgets everything as soon as it sees the machine.
+func (s *Store) arrives(name string) {
+	if m, err := s.Machine(name); err == nil && time.Now().Before(m.waking.Until) {
+		proto.WriteFile(s.mpath(name, "woken"), nil, 0o600)
+	}
+}
+
+// woken tells whether a machine was just woken up, once: the first job it starts was the reason.
+func (s *Store) woken(name string) bool {
+	i, err := os.Stat(s.mpath(name, "woken"))
+	os.Remove(s.mpath(name, "woken"))
+	return err == nil && time.Since(i.ModTime()) < 5*time.Minute
+}

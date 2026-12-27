@@ -75,6 +75,14 @@ type Job struct {
 	Offered    time.Time            `json:"offered,omitzero"`
 	Started    time.Time            `json:"started,omitzero"`
 	Ended      time.Time            `json:"ended,omitzero"`
+	Requeued   time.Time            `json:"requeued,omitzero"` // back in the queue after a machine was lost
+
+	// Measures of the current attempt. Absent when nobody took them.
+	Sent       *int64   `json:"sent_bytes,omitempty"`
+	Received   *int64   `json:"received_bytes,omitempty"`
+	CPUSeconds *float64 `json:"cpu_seconds,omitempty"`
+	PeakMB     *int64   `json:"memory_peak_mb,omitempty"`
+	Woken      *bool    `json:"woken,omitempty"` // the machine was woken up for it
 }
 
 // ForMachine drops everything a machine has no need to know, such as paths on the hub.

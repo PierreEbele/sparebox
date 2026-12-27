@@ -171,14 +171,18 @@ func end(j *proto.Job, code int, reason string) {
 	j.Status, j.Code, j.Reason, j.Ended = proto.Finished, code, reason, time.Now()
 }
 
+// lose closes a running job that its machine will not finish, or puts it back in the queue.
 func (s *Store) lose(j *proto.Job, why string) {
+	again := !j.Cancel && j.Retry && j.Attempt < 2
 	if j.Cancel {
 		end(j, proto.CodeCancelled, "cancelled")
-	} else if j.Retry && j.Attempt < 2 {
-		j.Status, j.RunsOn = proto.Queued, ""
-		os.Remove(s.Path(j.ID, "log"))
 	} else {
 		end(j, proto.CodeUnavailable, why)
+	}
+	s.record(j)
+	if again {
+		j.Status, j.RunsOn, j.Code, j.Reason, j.Requeued, j.Ended = proto.Queued, "", 0, "", j.Ended, time.Time{}
+		os.Remove(s.Path(j.ID, "log"))
 	}
 }
 

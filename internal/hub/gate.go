@@ -69,6 +69,8 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 				return err
 			}
 			j.Status, j.Started = proto.Running, time.Now()
+			woken := s.woken(name)
+			j.Sent, j.Received, j.Woken, j.CPUSeconds, j.PeakMB = new(int64), new(int64), &woken, nil, nil
 			return s.Save(j)
 		})
 		if err != nil {
@@ -79,6 +81,20 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 	if _, err := mine(proto.Running); err != nil {
 		return err
 	}
+	// moved counts what went through, even when the transfer was cut.
+	moved := func(sent, received int64) {
+		s.Lock(func() error {
+			j, err := mine(proto.Running)
+			if err != nil {
+				return err
+			}
+			if j.Sent != nil && j.Received != nil {
+				*j.Sent += sent
+				*j.Received += received
+			}
+			return s.Save(j)
+		})
+	}
 	switch w[0] {
 	case "input":
 		f, err := os.Open(s.Path(id, "input.tar"))
@@ -86,7 +102,8 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		defer f.Close()
-		_, err = io.Copy(out, f)
+		n, err := io.Copy(out, f)
+		moved(n, 0)
 		return err
 	case "log":
 		f, err := os.OpenFile(s.Path(id, "log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -118,6 +135,7 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 		defer os.Remove(f.Name())
 		defer f.Close()
 		n, err := io.Copy(f, io.LimitReader(in, limit+1))
+		moved(0, n)
 		if err != nil {
 			return err
 		}
@@ -148,6 +166,7 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 				s.lose(j, proto.Clean(string(why), 300))
 			} else {
 				end(j, code, proto.Clean(string(why), 300))
+				s.record(j)
 			}
 			return s.Save(j)
 		})
@@ -201,6 +220,9 @@ func (s *Store) serve(name string, in io.Reader, out io.Writer) error {
 					}
 				} else if cur, _ := os.ReadFile(s.mpath(name, "session")); string(cur) != me {
 					return errors.New("replaced by a newer connection")
+				}
+				if first {
+					s.arrives(name)
 				}
 				raw, _ := json.Marshal(b)
 				if err := proto.WriteFile(s.mpath(name, "beat.json"), raw, 0o600); err != nil {

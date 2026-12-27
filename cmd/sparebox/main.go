@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -40,6 +41,8 @@ On the server (the hub):
   sparebox run [options] -- COMMAND     run a command on another machine (sparebox run -h)
   sparebox status                       machines, queue and recent jobs
   sparebox logs|wait|fetch|cancel ID    follow a job sent with --detach
+  sparebox stats [--days N] [--on NAME] [--json]
+                                        what each machine did for you
   sparebox notes [--on NAME] [WORD]     tips left by other agents (for one machine)
   sparebox note [--on NAME] "TEXT"      leave a tip (about one machine)
   sparebox machine add NAME "KEY"       accept a machine
@@ -222,6 +225,8 @@ func dispatch(a []string) (int, error) {
 		return 0, s.AddNote(strings.Join(a, " "), filepath.Base(wd), on)
 	case "machine":
 		return 0, machineCmd(s, a)
+	case "stats":
+		return statsCmd(s, a)
 	case "defaults":
 		return 0, defaultsCmd(s, a)
 	case "mcp":
@@ -252,6 +257,34 @@ func pickMachine(a []string) (rest []string, name string, err error) {
 		}
 	}
 	return a, "", nil
+}
+
+func statsCmd(s *hub.Store, a []string) (int, error) {
+	f := flag.NewFlagSet("stats", flag.ContinueOnError)
+	days := f.Int("days", 0, "only the runs that ended in the last `N` days")
+	on := f.String("on", "", "only this machine")
+	raw := f.Bool("json", false, "for programs: see the README")
+	if err := f.Parse(a); errors.Is(err, flag.ErrHelp) {
+		return 0, nil
+	} else if err != nil {
+		return 2, nil // already said
+	}
+	given := false
+	f.Visit(func(x *flag.Flag) { given = given || x.Name == "days" })
+	if f.NArg() > 0 || given && (*days < 1 || *days > 36500) {
+		return 2, errors.New("usage: sparebox stats [--days N] [--on NAME] [--json]")
+	}
+	st, err := s.Stats(*days, *on)
+	if err != nil {
+		return 1, err
+	}
+	if *raw {
+		e := json.NewEncoder(os.Stdout)
+		e.SetIndent("", "  ")
+		return 0, e.Encode(st)
+	}
+	fmt.Print(st)
+	return 0, nil
 }
 
 func defaultsCmd(s *hub.Store, a []string) error {
