@@ -187,7 +187,7 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	if q.Attached {
 		j.PID, j.PIDStart = os.Getpid(), hub.ProcStart(os.Getpid())
 	}
-	sent := &Sent{ID: hub.NewID()}
+	sent := &Sent{ID: cmp.Or(q.ID, hub.NewID())} // chosen before when someone has to follow it early
 	if parts > 1 {
 		j.Group, j.Parts = sent.ID, parts
 	}

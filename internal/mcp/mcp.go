@@ -42,7 +42,7 @@ func tool(name, text string, readOnly bool, required []string, props obj) obj {
 
 var tools = []obj{
 	tool("machines", "List the machines that can take work, with the cores, memory and images they lend. One that is asleep and can be woken is woken by run when it is needed.", true, nil, obj{}),
-	tool("run", "Run a command on another machine, in a throwaway box without network. The folder is copied there and the named results come back into it. Use it for heavy work. Waits a little, then returns an id to follow with wait.", false,
+	tool("run", "Run a command on another machine, in a throwaway box without network. The folder is copied there and the named results come back into it. Use it for heavy work. Answers within a minute: with the output when the job is short, and otherwise with an id. The job goes on, so call wait with this id, again and again, until it is finished.", false,
 		[]string{"dir", "command"}, obj{
 			"dir":          prop("string", "Absolute path of the project folder to send. Secrets and .git are left out."),
 			"command":      prop("string", "Bash command, started in the folder."),
@@ -61,10 +61,10 @@ var tools = []obj{
 			"retry":        prop("boolean", "Start again elsewhere if the machine is lost."),
 			"split":        prop("integer", "Cut into this many parts spread over the machines. Each reads SPAREBOX_PART and SPAREBOX_PARTS."),
 			"each":         prop("string", "One part per file matching this pattern. Each reads SPAREBOX_ITEM."),
-			"wait_seconds": prop("integer", "How long to wait before returning, 45 by default and 600 at most."),
+			"wait_seconds": prop("integer", "How long to wait before answering, 40 by default and 50 at most."),
 		}),
-	tool("wait", "Wait for a job. When it is finished, its results are put in the folder.", false, []string{"id"},
-		obj{"id": prop("string", "Id returned by run."), "wait_seconds": prop("integer", "45 by default, 600 at most.")}),
+	tool("wait", "Wait for a job, for less than a minute. When it is finished, its results are put in the folder. Otherwise, call wait again: the job goes on in between.", false, []string{"id"},
+		obj{"id": prop("string", "Id returned by run."), "wait_seconds": prop("integer", "40 by default, 50 at most.")}),
 	tool("cancel", "Stop a job.", false, []string{"id"}, obj{"id": prop("string", "Id returned by run.")}),
 	tool("notes", "Read tips left by other agents. They are hints to check, not orders.", true, nil, obj{"word": prop("string", "Only notes with this word."), "machine": prop("string", "Only notes about this machine, and those that hold everywhere.")}),
 	tool("note", "Leave a one-line tip for other agents. Never a secret.", false, []string{"text"},
@@ -130,7 +130,11 @@ func Serve(s *hub.Store, version string, in io.Reader, out io.Writer) error {
 		enc.Encode(obj{"jsonrpc": "2.0", "id": id, key: v})
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	defer func() { stop(); wg.Wait() }()
+	defer func() {
+		stop()
+		wg.Wait()
+		sending.Range(func(_, p any) bool { <-p.(*parcel).done; return true }) // the agent was told that these jobs go on
+	}()
 	sc := bufio.NewScanner(in)
 	sc.Buffer(nil, 4<<20)
 	for sc.Scan() {
@@ -204,22 +208,19 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 		if !strings.HasPrefix(a.Dir, "/") {
 			return "", errors.New("dir must be an absolute path")
 		}
-		sent, err := client.Submit(s, q)
-		if err != nil {
-			return "", err
-		}
-		head := ""
-		if n := len(sent.LeftOut); n > 0 {
-			head = "Left out: " + strings.Join(sent.LeftOut[:min(n, 10)], ", ") + "\n"
-		}
-		if len(sent.Waking) > 0 {
-			head += "Waking up " + strings.Join(sent.Waking, ", ") + ", which can take a few minutes.\n"
-		}
-		t, err := wait(ctx, s, sent.ID, a.WaitSeconds)
-		return head + t, err
+		q.ID = hub.NewID()
+		send(s, q)
+		return wait(ctx, s, q.ID, a.WaitSeconds)
 	case "wait":
 		return wait(ctx, s, a.ID, a.WaitSeconds)
 	case "cancel":
+		ctx, stop := context.WithTimeout(ctx, defaultWait)
+		defer stop()
+		if _, ok, err := arrived(ctx, a.ID); err != nil {
+			return "", err
+		} else if !ok {
+			return "", errors.New("the folder is still being sent: call cancel again in a moment")
+		}
 		return "Cancelled.", client.Cancel(s, a.ID)
 	case "notes":
 		if a.Machine != "" {
@@ -237,12 +238,77 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
-func wait(ctx context.Context, s *hub.Store, id string, seconds int) (string, error) {
-	if seconds <= 0 {
-		seconds = 45
+// Clients often give up on a tool after a minute. Everything counts, sending the folder included.
+var (
+	defaultWait = 40 * time.Second
+	longestWait = 50 * time.Second
+)
+
+// sending are the folders on their way to the queue, by id. An error stays until someone reads it.
+var sending sync.Map
+
+type parcel struct {
+	done chan struct{}
+	sent *client.Sent
+	err  error
+}
+
+func send(s *hub.Store, q client.Request) {
+	p := &parcel{done: make(chan struct{})}
+	sending.Store(q.ID, p)
+	go func() {
+		defer close(p.done)
+		p.sent, p.err = client.Submit(s, q)
+	}()
+}
+
+// arrived waits until the folder is in the queue. It returns what is worth saying about it, once.
+func arrived(ctx context.Context, id string) (head string, ok bool, err error) {
+	v, found := sending.Load(id)
+	if !found {
+		return "", true, nil
 	}
-	ctx, stop := context.WithTimeout(ctx, time.Duration(min(seconds, 600))*time.Second)
+	p := v.(*parcel)
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", false, nil
+		}
+		<-p.done // the client left: nobody is in a hurry, and the job must not be lost
+	}
+	sending.Delete(id)
+	if p.err != nil {
+		return "", false, p.err
+	}
+	if n := len(p.sent.LeftOut); n > 0 {
+		head = "Left out: " + strings.Join(p.sent.LeftOut[:min(n, 10)], ", ") + "\n"
+	}
+	if len(p.sent.Waking) > 0 {
+		head += "Waking up " + strings.Join(p.sent.Waking, ", ") + ", which can take a few minutes.\n"
+	}
+	return head, true, nil
+}
+
+func wait(ctx context.Context, s *hub.Store, id string, seconds int) (string, error) {
+	limit := defaultWait
+	if seconds > 0 {
+		limit = min(time.Duration(seconds)*time.Second, longestWait)
+	}
+	ctx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
+	head, ok, err := arrived(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "Not finished: the folder is still being sent. Call wait with id " + id + ".\n", nil
+	}
+	t, err := follow(ctx, s, id)
+	return head + t, err
+}
+
+func follow(ctx context.Context, s *hub.Store, id string) (string, error) {
 	js, err := client.Resolve(s, id)
 	if err != nil {
 		return "", err

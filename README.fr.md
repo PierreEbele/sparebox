@@ -90,7 +90,7 @@ Sur une machine où personne ne reste connecté, lancez aussi `loginctl enable-l
 
 Recommencez pour chaque machine, puis choisissez l'ordre : `sparebox machine order pc maison`.
 
-**4. Prévenez vos agents.** `sparebox skill` affiche un court mode d'emploi, à enregistrer comme skill ou à ajouter au fichier que lit votre agent. Pour les agents qui préfèrent des outils, ajoutez `sparebox mcp` comme serveur MCP (commande `sparebox`, argument `mcp`).
+**4. Prévenez vos agents.** `sparebox skill` affiche un court mode d'emploi, à enregistrer comme skill ou à ajouter au fichier que lit votre agent. Pour les agents qui préfèrent des outils, ajoutez `sparebox mcp` comme serveur MCP (commande `sparebox`, argument `mcp`). Ses outils répondent en moins d'une minute, car beaucoup de clients renoncent après ce délai : un calcul plus long continue, et l'agent le suit avec `wait`.
 
 ## Utilisation
 

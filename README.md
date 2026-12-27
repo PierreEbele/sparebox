@@ -90,7 +90,7 @@ On a machine where nobody stays logged in, also run `loginctl enable-linger`.
 
 Repeat for each machine, then choose who goes first: `sparebox machine order pc homeserver`.
 
-**4. Tell your agents.** `sparebox skill` prints short instructions, ready to be saved as a skill or added to the file your agent reads. For agents that prefer tools, add `sparebox mcp` as an MCP server (command `sparebox`, argument `mcp`).
+**4. Tell your agents.** `sparebox skill` prints short instructions, ready to be saved as a skill or added to the file your agent reads. For agents that prefer tools, add `sparebox mcp` as an MCP server (command `sparebox`, argument `mcp`). Its tools answer within a minute, because many clients give up after that: a longer job goes on, and the agent follows it with `wait`.
 
 ## Use
 
