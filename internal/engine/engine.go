@@ -23,6 +23,7 @@ type Engine struct {
 	Exe      string // our own static binary, used as the first process of a box
 	Seccomp  string // optional system call filter
 	Root     string // where the engine stores its data
+	runtime  string // what podman uses to start boxes
 }
 
 const inside = "/sparebox-init"
@@ -53,18 +54,18 @@ func New(ctx context.Context, kind, instance, exe, dir string) (*Engine, error) 
 	var err error
 	switch kind {
 	case "podman":
-		o, err := e.out(ctx, "info", "--format", "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}} {{.Store.GraphRoot}}")
+		o, err := e.out(ctx, "info", "--format", "{{.Host.Security.Rootless}} {{.Host.CgroupsVersion}} {{with .Host.OCIRuntime}}{{.Name}}{{else}}nothing{{end}} {{.Store.GraphRoot}}")
 		if err != nil {
 			return nil, err
 		}
-		f := strings.SplitN(o, " ", 3)
-		if len(f) < 3 || f[0] != "true" {
+		f := strings.SplitN(o, " ", 4)
+		if len(f) < 4 || f[0] != "true" {
 			return nil, errors.New("podman must run without administrator rights: start sparebox from a normal account")
 		}
 		if f[1] != "v2" {
 			return nil, errors.New("cgroups v2 is needed to enforce limits")
 		}
-		e.Root = f[2]
+		e.runtime, e.Root = f[2], f[3]
 		if e.Seccomp, err = tighten(dir); err != nil {
 			return nil, err
 		}
@@ -178,6 +179,26 @@ type Box struct {
 func limits(cpus float64, mem int64) []string {
 	return []string{"--cpus=" + strconv.FormatFloat(cpus, 'f', 2, 64), fmt.Sprintf("--memory=%dm", mem),
 		fmt.Sprintf("--memory-swap=%dm", mem), "--pids-limit=2000"}
+}
+
+// Try starts a box and removes it, to know whether this machine can really run a job.
+func (e *Engine) Try(ctx context.Context, image string) error {
+	ctx, done := context.WithTimeout(ctx, 2*time.Minute)
+	defer done()
+	n := "sparebox-" + e.Instance + "-try"
+	e.Remove(n)
+	defer e.Remove(n)
+	err := e.Start(ctx, Box{Name: n, Image: image, CPUs: 0.5, MemoryMB: 128})
+	if err == nil {
+		var code int
+		if code, err = e.Exec(ctx, n, nil, nil, nil, nil, "true"); err == nil && code != 0 {
+			err = fmt.Errorf("the box started, but a command in it ended with code %d", code)
+		}
+	}
+	if err != nil && e.Kind == "podman" && e.runtime != "crun" {
+		err = fmt.Errorf("%w\nPodman starts its boxes with %s here. Installing the package \"crun\" may be enough", err, e.runtime)
+	}
+	return err
 }
 
 // Start creates the work volume and the box. The box does nothing until Exec.

@@ -141,13 +141,17 @@ func lend(t *testing.T, name, engine string, settings ...string) *machine {
 	return m
 }
 
-func (m *machine) start() {
+func (m *machine) launch() {
 	m.cmd = exec.Command(bin, "worker", "run")
 	m.cmd.Env = append(os.Environ(), "SPAREBOX_HOME="+m.home)
 	m.cmd.Stderr = m.log
 	if err := m.cmd.Start(); err != nil {
 		m.t.Fatal(err)
 	}
+}
+
+func (m *machine) start() {
+	m.launch()
 	m.until("ready", func() bool {
 		o, _ := hub(m.t, "sparebox status")
 		return regexp.MustCompile(`(?m)^  ` + m.name + ` +(ready|[0-9]+ running)`).MatchString(o)
@@ -580,6 +584,8 @@ known = set("""async atime bind defaults dev diratime dirsync exec iversion lazy
 noexec noiversion nolazytime nomand norelatime nostrictatime nosuid nosymfollow rbind relatime remount ro rw silent
 strictatime suid sync symfollow private shared slave unbindable rprivate rshared rslave runbindable""".split())
 if "create" in sys.argv:
+    if os.path.exists(os.path.dirname(sys.argv[0]) + "/broken"):
+        sys.exit("runc: broken on purpose")
     for m in json.load(open(sys.argv[sys.argv.index("--bundle") + 1] + "/config.json"))["mounts"]:
         o = m.get("options", [])
         if {"bind", "rbind"} & set(o) and set(o) - known:
@@ -614,4 +620,25 @@ func TestRunc(t *testing.T) {
 	if o, _ := hub(t, run+"-d runc --image work -- 'ls -A'"); strings.Contains(o, ".deep") {
 		t.Error("the content of the image came along:", o)
 	}
+
+	// Nothing starts any more: the machine must not say that it is ready.
+	m.stop(syscall.SIGTERM)
+	os.WriteFile(d+"/broken", nil, 0o600)
+	c = exec.Command(bin, "worker", "setup", "--hub", "hub@127.0.0.1", "--name", "other", "--engine", "podman")
+	other := t.TempDir()
+	c.Env = append(os.Environ(), "SPAREBOX_HOME="+other)
+	if o, err := c.CombinedOutput(); err == nil || !strings.Contains(string(o), "nothing was set up") || !strings.Contains(string(o), `"crun"`) {
+		t.Errorf("%v\n%s", err, o)
+	}
+	if f, _ := filepath.Glob(other + "/*"); len(f) != 0 {
+		t.Error("written:", f)
+	}
+	m.launch()
+	m.until("broken", func() bool { o, _ := hub(t, "sparebox status"); return strings.Contains(o, "cannot start a box") })
+	want(t, "! sparebox status | grep 'runc *ready'; "+run+"-d runc -- true", 75, "runc cannot start a box")
+	if o := m.do("status"); !strings.Contains(o, "broken on purpose") || !strings.Contains(o, `"crun"`) {
+		t.Error(o)
+	}
+	os.Remove(d + "/broken") // repaired: it comes back by itself
+	want(t, "until sparebox status | grep -q 'runc *ready'; do sleep 1; done; "+run+"-d runc -- true", 0)
 }

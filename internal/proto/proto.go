@@ -35,6 +35,9 @@ const PausedByOwner = "paused by its owner"
 // DiskTooSmall is what it says when no job will ever find enough room.
 const DiskTooSmall = "disk too small for its settings"
 
+// NoBox is what it says when it tried to start a box and could not.
+const NoBox = "cannot start a box"
+
 // Job is what the hub stores and what a machine receives.
 type Job struct {
 	ID       string   `json:"id"`

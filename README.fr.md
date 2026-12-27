@@ -55,7 +55,7 @@ Chaque vidéo devient un morceau. Votre PC en prend autant qu'il a de place, vot
 
 Il faut Linux partout (amd64 ou arm64), un serveur SSH sur le serveur central, et [Podman](https://podman.io) ou Docker sur les machines qui prêtent leur puissance. Rien d'autre : aucun port à ouvrir, aucun domaine, aucun VPN, aucun service sur le serveur central.
 
-Avec Podman, le paquet `crun` est conseillé. S'il n'y a que `runc`, souvent venu avec Docker, sparebox marche aussi.
+Avec Podman, le paquet `crun` est conseillé. S'il n'y a que `runc`, souvent venu avec Docker, sparebox marche aussi. `worker setup` démarre une boîte avant de dire que la machine est prête, et explique le problème s'il n'y arrive pas.
 
 Compilez avec Go 1.25 ou plus récent, puis copiez l'unique fichier sur chaque machine :
 

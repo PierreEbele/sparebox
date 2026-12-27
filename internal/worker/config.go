@@ -190,7 +190,7 @@ type Status struct {
 	PID       int       `json:"pid"`
 	Connected bool      `json:"connected"`
 	Paused    string    `json:"paused"`
-	Disk      string    `json:"disk,omitempty"` // why there is no room for a job
+	Problem   string    `json:"problem,omitempty"` // why it can take no job, with what to do
 	Jobs      []Current `json:"jobs"`
 }
 type Current struct {

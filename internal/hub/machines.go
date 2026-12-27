@@ -214,6 +214,8 @@ func (m *Machine) CanEver(j *proto.Job) string {
 		return "belongs to a third party, which this job does not allow"
 	case b.Paused == proto.DiskTooSmall:
 		return "has a disk too small for its settings"
+	case b.Paused == proto.NoBox:
+		return "cannot start a box: its owner can run \"sparebox worker check\" there"
 	case j.CPUs > b.CPUs:
 		return fmt.Sprintf("lends %g cores", b.CPUs)
 	case j.MemoryMB > b.MemoryMB:

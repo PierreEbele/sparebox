@@ -678,8 +678,8 @@ func workerCmd(a []string) error {
 		}
 		fmt.Printf("lends %g cores, %.1f GB of memory, %d GB of disk per job, with %s\n", c.CPUs, float64(c.MemoryMB)/1024, c.DiskGB, c.Engine)
 		if st != nil {
-			if st.Disk != "" {
-				fmt.Println("no room for a job:", st.Disk)
+			if st.Problem != "" {
+				fmt.Println("takes no job:", st.Problem)
 			}
 			for _, j := range st.Jobs {
 				fmt.Printf("  %s  %s, %s: %s\n", j.ID, j.Phase, time.Since(time.Unix(j.Since, 0)).Round(time.Second), j.Command)

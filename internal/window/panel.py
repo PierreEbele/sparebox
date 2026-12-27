@@ -22,7 +22,7 @@ WORDS = {
         cores="Cores", memory="Memory", card="NVIDIA card, for jobs that ask for it", nocard="No usable NVIDIA card", save="Save", of="{} of {}",
         good="done", bad="failed ({})", late="too long", disk="too much disk", halted="stopped", lost="not finished", gb="GB", mb="MB", h="h", d="days", dot=".",
         starting="Starting", computing="Computing", **{"installing tools": "Installing tools", "receiving files": "Receiving files", "sending results": "Sending results",
-        "busy with other work": "You are using a lot of processor.", "disk almost full": "The disk is almost full.", "disk too small for its settings": "The disk is too small for the min-free setting."}),
+        "busy with other work": "You are using a lot of processor.", "disk almost full": "The disk is almost full.", "disk too small for its settings": "The disk is too small for the min-free setting.", "cannot start a box": "It cannot start a box: run \"sparebox worker check\"."}),
     "fr": dict(
         busy="Un agent utilise ton PC", one="{phase} depuis {time} : ne l'éteins pas.", many="{n} calculs en cours : ne l'éteins pas.", then="La pause viendra après.",
         ready="Ton PC est libre", ready_d="Aucun agent ne l'utilise : tu peux l'éteindre.", last="Dernier calcul : il y a {when}, {how}.",
@@ -35,7 +35,7 @@ WORDS = {
         cores="Cœurs", memory="Mémoire", card="Carte NVIDIA, pour les calculs qui la demandent", nocard="Aucune carte NVIDIA utilisable", save="Enregistrer", of="{} sur {}",
         good="réussi", bad="échec ({})", late="trop long", disk="trop de disque", halted="arrêté", lost="pas terminé", gb="Go", mb="Mo", h="h", d="jours", dot=",",
         starting="Démarrage", computing="Calcul", **{"installing tools": "Installation des outils", "receiving files": "Réception des fichiers", "sending results": "Envoi des résultats",
-        "busy with other work": "Tu utilises beaucoup le processeur.", "disk almost full": "Le disque est presque plein.", "disk too small for its settings": "Le disque est trop petit pour le réglage min-free."}),
+        "busy with other work": "Tu utilises beaucoup le processeur.", "disk almost full": "Le disque est presque plein.", "disk too small for its settings": "Le disque est trop petit pour le réglage min-free.", "cannot start a box": "Il n'arrive pas à démarrer une boîte : lance « sparebox worker check »."}),
 }
 T = WORDS["en"]
 
@@ -376,7 +376,7 @@ class Window(QWidget):
         if kind in ("off", "stopped"):
             return T[kind], T["off_d"]
         if kind == "paused":
-            return T["paused"], T["paused_d"] if s["by_owner"] else "%s %s" % (T.get(s["paused"], s["paused"]), T["never_d" if "too small" in s["paused"] else "self_d"])
+            return T["paused"], T["paused_d"] if s["by_owner"] else "%s %s" % (T.get(s["paused"], s["paused"]), T["never_d" if s["paused"] in ("disk too small for its settings", "cannot start a box") else "self_d"])
         d = T[kind + "_d"]
         if kind == "ready" and s["recent"]:
             j = s["recent"][0]

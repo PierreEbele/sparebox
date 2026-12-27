@@ -40,6 +40,10 @@ func Setup(c Config, hostKey string, in io.Reader, out io.Writer) error {
 	if err := c.check(); err != nil {
 		return err
 	}
+	pulled, err := c.try(out)
+	if err != nil {
+		return fmt.Errorf("this machine cannot start a box, so nothing was set up: %w", err)
+	}
 	_, host, _ := strings.Cut(c.Hub, "@")
 	seen, err := exec.Command("ssh-keyscan", "-T", "10", "-p", strconv.Itoa(c.Port), "-t", "ed25519", "--", host).Output()
 	var f []string
@@ -82,7 +86,36 @@ func Setup(c Config, hostKey string, in io.Reader, out io.Writer) error {
 	if o, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "sparebox", "-f", file("key")).CombinedOutput(); err != nil {
 		return fmt.Errorf("ssh-keygen: %s", o)
 	}
+	if err := SetFlag("pulled", pulled); err != nil {
+		return err
+	}
 	return c.Save()
+}
+
+// try starts a box before anything is written, and tells whether the base image had to be fetched.
+func (c *Config) try(out io.Writer) (pulled bool, err error) {
+	ctx := context.Background()
+	d, err := os.MkdirTemp("", "sparebox-")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(d)
+	exe, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	e, err := engine.New(ctx, c.Engine, c.Instance, exe, d)
+	if err != nil {
+		return false, err
+	}
+	if e.ImageID(ctx, c.Base) == "" {
+		fmt.Fprintln(out, "fetching the base image...")
+		if err := e.Pull(ctx, c.Base); err != nil {
+			return false, err
+		}
+		pulled = true
+	}
+	return pulled, e.Try(ctx, c.Base)
 }
 
 const (

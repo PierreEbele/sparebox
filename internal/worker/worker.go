@@ -53,7 +53,9 @@ type Worker struct {
 	jobs    map[string]*running
 	link    bool
 	paused  string
-	disk    string
+	problem string
+	nobox   string // why no box starts
+	retry   chan struct{}
 	load    load
 	prep    sync.Mutex
 	wg      sync.WaitGroup
@@ -93,11 +95,13 @@ func Run(ctx context.Context, version string) error {
 		}
 		SetFlag("pulled", true)
 	}
-	w := &Worker{e: e, version: version, jobs: map[string]*running{}}
+	w := &Worker{e: e, version: version, jobs: map[string]*running{}, retry: make(chan struct{}, 1)}
 	w.cfg.Store(c)
 	os.RemoveAll(file("stop"))
 	defer os.Remove(file("status.json"))
 	w.pruneImages(ctx)
+	w.try(ctx) // before the hub hears "ready"
+	go w.guardBox(ctx)
 	go w.guardDisk(ctx)
 	for ctx.Err() == nil {
 		err := w.serve(ctx)
@@ -241,10 +245,15 @@ func (w *Worker) beat() proto.Beat {
 	}
 	over := w.load.over(cg, w.conf().BusyAt)
 	short, long := w.conf().room(diskGB(w.e.Root), freeGB(w.e.Root))
-	w.disk = long
+	w.problem = long
+	if w.nobox != "" {
+		w.problem = w.nobox
+	}
 	switch {
 	case Flag("paused"):
 		b.Paused = proto.PausedByOwner
+	case w.nobox != "":
+		b.Paused = proto.NoBox
 	case short != "":
 		b.Paused = short
 	case over:
@@ -257,7 +266,7 @@ func (w *Worker) beat() proto.Beat {
 func (w *Worker) publish() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := Status{PID: os.Getpid(), Connected: w.link, Paused: w.paused, Disk: w.disk, Jobs: []Current{}}
+	s := Status{PID: os.Getpid(), Connected: w.link, Paused: w.paused, Problem: w.problem, Jobs: []Current{}}
 	for _, r := range w.jobs {
 		s.Jobs = append(s.Jobs, Current{ID: r.job.ID, Command: proto.Clean(r.job.Command, 200), Phase: r.phase, Since: r.since.Unix(), GPU: r.job.GPU,
 			Ref: r.ref, Cgroup: r.cgroup, CPUs: r.job.CPUs, MemoryMB: r.job.MemoryMB})
@@ -419,6 +428,10 @@ func (w *Worker) compute(ctx context.Context, r *running, sp *spool, dir string)
 		env = append(env, "SPAREBOX_ITEM="+j.Item)
 	}
 	if err := w.e.Start(ctx, engine.Box{Name: r.box, Image: image, CPUs: j.CPUs, MemoryMB: j.MemoryMB, GPU: j.GPU, Env: env}); err != nil {
+		select {
+		case w.retry <- struct{}{}: // this job only, or every one?
+		default:
+		}
 		return 0, stopped(err)
 	}
 	cg := w.e.Cgroup(ctx, r.box)
@@ -504,6 +517,48 @@ func (w *Worker) pipeOut(ctx context.Context, r *running, sp *spool) error {
 		}
 		return err
 	})
+}
+
+// try notes whether a box starts at all.
+func (w *Worker) try(ctx context.Context) {
+	err := w.e.Try(ctx, w.conf().Base)
+	if ctx.Err() != nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	old := w.nobox
+	if w.nobox = ""; err != nil {
+		w.nobox = err.Error()
+	}
+	switch {
+	case w.nobox == old:
+	case err != nil:
+		log.Printf("cannot start a box: %v", err)
+	default:
+		log.Print("boxes start again")
+	}
+}
+
+// guardBox tries again after a failure, until it works: the owner may be repairing it.
+func (w *Worker) guardBox(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.retry:
+			w.try(ctx)
+		case <-t.C:
+			w.mu.Lock()
+			bad := w.nobox != ""
+			w.mu.Unlock()
+			if bad {
+				w.try(ctx)
+			}
+		}
+	}
 }
 
 // guardDisk protects the machine: a job that writes too much is stopped.
