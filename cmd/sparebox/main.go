@@ -444,11 +444,8 @@ func status(s *hub.Store) {
 			}
 		}
 		st := m.Status()
-		if m.Alive() {
-			st = "ready"
-			if n > 0 {
-				st = fmt.Sprintf("%d running", n)
-			}
+		if m.Alive() && n > 0 {
+			st = fmt.Sprintf("%d running", n)
 			if m.Beat.Paused != "" {
 				st += ", " + m.Beat.Paused
 			}

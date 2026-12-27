@@ -558,6 +558,7 @@ func TestDiskTooSmall(t *testing.T) {
 		o, _ := hub(t, "sparebox status")
 		return strings.Contains(o, "disk too small for its settings")
 	})
+	want(t, "! sparebox status | grep 'tiny *ready'", 0) // it takes nothing, so it is not ready
 	want(t, run+"-d tiny -- true", 75, "tiny has a disk too small for its settings")
 	if o := m.do("status"); !strings.Contains(o, "It will never take a job. Try: sparebox worker set min-free=") {
 		t.Error(o)
