@@ -198,3 +198,36 @@ func TestWokenOnce(t *testing.T) {
 		t.Error("one wake-up, for the first job only")
 	}
 }
+
+func TestMeasures(t *testing.T) {
+	s := setup(t)
+	machine(t, s, "pc", proto.Beat{CPUs: 9, MemoryMB: 9000})
+	for in, want := range map[string]string{
+		"":                       "- -", // a machine that was not updated
+		" cpu=1.500 mem=700":     "1.5 700",
+		" mem=700 new=1 x":       "- 700",
+		" cpu=0.000":             "0 -",
+		" cpu=1e9 mem=99999":     "- -", // more than it was given
+		" cpu=-1 mem=-1":         "- -",
+		" cpu=NaN mem=0":         "- -",
+		" cpu=Inf mem=1.5":       "- -",
+		" cpu= mem":              "- -",
+		" cpu=1 mem=5 cpu=99999": "1 5",
+	} {
+		id := job(t, s, nil)
+		ref := offer(t, s, id, "pc")
+		gate(t, s, "pc", "job "+ref, "")
+		gate(t, s, "pc", "done "+ref+" 0"+in, "")
+		j, _ := s.Get(id)
+		cpu, mem := "-", "-"
+		if j.CPUSeconds != nil {
+			cpu = fmt.Sprint(*j.CPUSeconds)
+		}
+		if j.PeakMB != nil {
+			mem = fmt.Sprint(*j.PeakMB)
+		}
+		if got := cpu + " " + mem; got != want || j.Status != proto.Finished {
+			t.Errorf("%q: got %s, want %s (%s)", in, got, want, j.Status)
+		}
+	}
+}

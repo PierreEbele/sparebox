@@ -390,6 +390,14 @@ func (w *Worker) work(ctx context.Context, r *running) {
 	log.Printf("job %s started", r.ref)
 	r.box = "sparebox-" + w.conf().Instance + "-" + r.ref
 	code, err := w.compute(ctx, r, sp, dir)
+	used := ""
+	cpu, peak := engine.Used(r.cgroup)
+	if cpu != nil {
+		used += fmt.Sprintf(" cpu=%.3f", *cpu)
+	}
+	if peak != nil {
+		used += fmt.Sprintf(" mem=%d", *peak)
+	}
 	w.e.Remove(r.box)
 	why := ""
 	if err != nil {
@@ -421,7 +429,7 @@ func (w *Worker) work(ctx context.Context, r *running) {
 	}
 	stopLog()
 	if err := w.conf().insist(end, func() error {
-		return w.conf().ask(end, fmt.Sprintf("done %s %d", r.ref, code), strings.NewReader(why), nil)
+		return w.conf().ask(end, fmt.Sprintf("done %s %d%s", r.ref, code, used), strings.NewReader(why), nil)
 	}); err != nil {
 		log.Printf("job %s: could not tell the hub: %v", r.ref, err)
 	}

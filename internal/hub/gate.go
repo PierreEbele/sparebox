@@ -26,7 +26,7 @@ const maxOutput = 20 << 30
 //	input ID.N       read its files
 //	log ID.N         append to its log
 //	output ID.N      send its results
-//	done ID.N CODE   close it
+//	done ID.N CODE   close it; cpu=SECONDS and mem=MB may follow
 //	ping             check that the key works
 //	bye              turned off by its owner: do not count on it, do not wake it
 //	rest             stopping with the computer: do not count on it for now
@@ -162,6 +162,7 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 			if err != nil {
 				return err
 			}
+			measures(j, w[3:])
 			if code == proto.CodeUnavailable {
 				s.lose(j, proto.Clean(string(why), 300))
 			} else {
@@ -324,4 +325,23 @@ func (s *Store) idle() bool {
 	defer d.Close()
 	n, _ := d.Readdirnames(1)
 	return len(n) == 0
+}
+
+// measures keeps what a machine says that a job used, when it is possible. It could not use more than
+// it was given. Anything else is left out, including what a later version may add.
+func measures(j *proto.Job, words []string) {
+	for _, w := range words {
+		k, v, _ := strings.Cut(w, "=")
+		switch k {
+		case "cpu":
+			most := j.CPUs*time.Since(j.Started).Seconds()*1.05 + 2
+			if x, err := strconv.ParseFloat(v, 64); err == nil && x >= 0 && x <= most {
+				j.CPUSeconds = &x
+			}
+		case "mem":
+			if x, err := strconv.ParseInt(v, 10, 64); err == nil && x > 0 && x <= j.MemoryMB+16 {
+				j.PeakMB = &x
+			}
+		}
+	}
 }

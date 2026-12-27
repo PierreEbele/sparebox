@@ -377,6 +377,29 @@ func (e *Engine) Cgroup(ctx context.Context, name string) string {
 	return filepath.Join("/sys/fs/cgroup", strings.TrimSuffix(p, "/container"))
 }
 
+// Used reads what a box consumed since it started, in seconds of processor and in MB of memory at its
+// highest. The kernel counts it outside the box, which can neither see nor change it. A nil means unknown.
+func Used(cgroup string) (cpu *float64, peak *int64) {
+	if cgroup == "" {
+		return nil, nil
+	}
+	b, _ := os.ReadFile(cgroup + "/cpu.stat")
+	for l := range strings.Lines(string(b)) {
+		if v, ok := strings.CutPrefix(l, "usage_usec "); ok {
+			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+				s := float64(n) / 1e6
+				cpu = &s
+			}
+		}
+	}
+	b, _ = os.ReadFile(cgroup + "/memory.peak") // Linux 5.19 or later
+	if n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64); err == nil {
+		n = (n + 1<<20 - 1) >> 20
+		peak = &n
+	}
+	return cpu, peak
+}
+
 // nvidia gives the driver to one box. Only computing: no display, no OpenGL, no Vulkan.
 func nvidia() ([]string, error) {
 	var a []string

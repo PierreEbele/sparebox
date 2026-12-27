@@ -534,6 +534,7 @@ func TestSleepingMachine(t *testing.T) {
 	o := want(t, run+"-d w --third-party -- echo hello", 0, "vm is asleep: waking it up, for 1m30s at most", "runs on vm", "hello")
 	<-thawed
 	o += want(t, "touch w/sparebox.third-party; "+run+"-d w -- echo again; sparebox status", 0, "again", "ready", "third party")
+	want(t, "sparebox stats --json --on vm", 0, `"runs": 2`, `"wakes": 1`)
 
 	m.stop(syscall.SIGTERM) // as when the computer stops
 	want(t, "sparebox machine wake vm --wait 3s -- 'echo key-1234; true'; sparebox status", 0, "asleep, can be woken")
@@ -727,4 +728,48 @@ func TestDefaults(t *testing.T) {
 	go func() { time.Sleep(4 * time.Second); home.launch() }()
 	want(t, "sparebox run -d p -- echo back", 0, "runs on home", "back")
 	guest.do("status")
+}
+
+// The figures come from the kernel of the machine, for each engine.
+func TestStats(t *testing.T) {
+	for _, e := range []string{"podman", "docker"} {
+		t.Run(e, func(t *testing.T) {
+			name := "count-" + e
+			lend(t, name, e)
+			hub(t, "mkdir "+name+"; head -c 300000 /dev/urandom > "+name+"/in")
+			run := "sparebox run -d " + name + " -c 1 -m 512m "
+			// 6 s of one full core, then 200 MB of memory, and 100 KB of results, which leave again with the folder.
+			want(t, run+`-r out -- 'timeout 6 sh -c "while :; do :; done"; head -c 200m /dev/zero | tail -c 200m | wc -c; head -c 100000 in > out'`, 0, "209715200")
+			want(t, run+"-- 'exit 3'", 3)
+			want(t, run+"-t 1 -- 'sleep 90'", 124)
+			o, code := hub(t, "sparebox stats --json --on "+name)
+			var st struct {
+				Total struct {
+					Runs, Succeeded, Failed int
+					CPU                     *float64 `json:"cpu_seconds"`
+					Percent                 *float64 `json:"cpu_percent"`
+					Peak                    *int64   `json:"memory_peak_mb"`
+					Sent                    *int64   `json:"sent_bytes"`
+					Received                *int64   `json:"received_bytes"`
+					Wakes                   *int
+					Measured                struct{ CPU, Memory, Data int }
+				}
+			}
+			if err := json.Unmarshal([]byte(o), &st); err != nil || code != 0 {
+				t.Fatal(code, err, o)
+			}
+			u := st.Total
+			if u.Runs != 3 || u.Succeeded != 1 || u.Failed != 2 || u.Measured.CPU != 3 || u.Measured.Memory != 3 || u.Measured.Data != 3 {
+				t.Fatal(o)
+			}
+			if *u.CPU < 5 || *u.CPU > 12 || *u.Percent < 5 || *u.Percent > 25 || *u.Peak < 200 || *u.Peak > 512 {
+				t.Error("processor or memory:", o)
+			}
+			if *u.Sent < 1100000 || *u.Sent > 1200000 || *u.Received < 100000 || *u.Received > 130000 || *u.Wakes != 0 {
+				t.Error("data or wake-ups:", o)
+			}
+			want(t, "sparebox stats", 0, name, "3: 1 succeeded (33%), 2 failed", "of the cores given to the runs")
+			want(t, "cat .sparebox/hub/runs.jsonl | grep -c urandom", 1, "0")
+		})
+	}
 }
