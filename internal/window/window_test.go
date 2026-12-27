@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func (c client) post(path, body string) (int, string) {
 func serve(t *testing.T) (*server, client) {
 	h := httptest.NewUnstartedServer(nil)
 	quit := time.AfterFunc(time.Hour, func() {})
-	s := newServer(h.Listener.Addr().String(), quit)
+	s := newServer(h.Listener.Addr().String(), quit, NewWatcher())
 	h.Config.Handler = s
 	h.Start()
 	t.Cleanup(h.Close)
@@ -182,7 +183,9 @@ func TestStateAndClosing(t *testing.T) {
 	t.Setenv("LC_ALL", "fr_FR.UTF-8")
 	link := make(chan string, 1)
 	done := make(chan error, 1)
-	go func() { done <- Run(context.Background(), func(u string) error { link <- u; return nil }) }()
+	go func() {
+		done <- Page(context.Background(), NewWatcher(), func(u string) error { link <- u; return nil })
+	}()
 	url, token, _ := strings.Cut(<-link, "/#")
 	if !strings.HasPrefix(url, "http://127.0.0.1:") {
 		t.Fatal(url)
@@ -200,7 +203,7 @@ func TestStateAndClosing(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, _ := bufio.NewReader(a.Body).ReadBytes('\n')
-	var st state
+	var st State
 	if err := json.Unmarshal(l, &st); err != nil || st.Lang != "fr" || st.State != "ready" || len(st.Jobs) != 1 || st.Jobs[0].Command != evil {
 		t.Errorf("%v %s", err, l)
 	}
@@ -216,5 +219,69 @@ func TestStateAndClosing(t *testing.T) {
 		}
 	case <-time.After(lastVisit + 5*time.Second):
 		t.Error("still running after the window was closed")
+	}
+}
+
+// The window of the system, drawn without a screen: it must show itself, and leave when asked.
+func TestNative(t *testing.T) {
+	if exec.Command("python3", "-I", "-c", "import PySide6.QtWidgets").Run() != nil {
+		t.Skip("PySide6 is missing")
+	}
+	home(t)
+	t.Setenv("QT_QPA_PLATFORM", "offscreen")
+	ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
+	defer stop()
+	t0 := time.Now()
+	if err := native(ctx, NewWatcher()); err != nil {
+		t.Error(err)
+	}
+	if d := time.Since(t0); d < 3*time.Second || d > 6*time.Second {
+		t.Error("closed after", d)
+	}
+	t.Setenv("QT_QPA_PLATFORM", "nothing")
+	if err := native(context.Background(), NewWatcher()); err != errNoNative {
+		t.Error("without a screen:", err)
+	}
+}
+
+// Clicks in the real window, and looks at what changes on the machine.
+func TestNativeButtons(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil || exec.Command(py, "-I", "-c", "import PySide6.QtWidgets").Run() != nil {
+		t.Skip("PySide6 is missing")
+	}
+	w := home(t)
+	bin := t.TempDir()
+	clicks := `
+def clicks():
+    assert window.rows["a.1"].text.textFormat() == Qt.PlainText
+    window.pause.click()
+    window.rows["a.1"].stop.click()
+    assert window.rows["a.1"].stop.text() in ("Sure?", "Sûr ?")
+    window.rows["a.1"].stop.click()
+    window.see_set.click()
+    window.sliders["memory"][1].setValue(2)
+    window.save.click()
+    QTimer.singleShot(700, window.close)
+QTimer.singleShot(700, clicks)
+bell = `
+	script := "#!" + py + " -I\nsrc = open('/dev/fd/3').read()\nexec(src.replace('\\nbell = ', '''" + clicks + "''', 1))\n"
+	if err := os.WriteFile(filepath.Join(bin, "python3"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("QT_QPA_PLATFORM", "offscreen")
+	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+	defer stop()
+	if err := native(ctx, NewWatcher()); err != nil || ctx.Err() != nil {
+		t.Fatal("the window did not close with its own button:", err, ctx.Err())
+	}
+	for _, f := range []string{"paused", "stop/a.1"} {
+		if _, err := os.Stat(filepath.Join(w, f)); err != nil {
+			t.Error(err)
+		}
+	}
+	if c, err := worker.Load(); err != nil || c.MemoryMB != 2048 || c.CPUs != 1 {
+		t.Error("settings:", c, err)
 	}
 }

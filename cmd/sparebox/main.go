@@ -101,7 +101,13 @@ func dispatch(a []string) (int, error) {
 	case "window":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return 0, window.Run(ctx, window.Browser)
+		if len(a) == 1 && a[0] == "--browser" {
+			return 0, window.Page(ctx, window.NewWatcher(), window.Browser)
+		}
+		if len(a) > 0 {
+			return 2, errors.New("usage: sparebox window [--browser]")
+		}
+		return 0, window.Run(ctx, window.NewWatcher())
 	case "tray":
 		switch strings.Join(a, " ") {
 		case "":

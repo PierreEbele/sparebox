@@ -24,18 +24,20 @@
     <h2 data-t="now"></h2>
     <ul id="jobs"></ul>
   </section>
-  <section>
-    <h2 data-t="recent"></h2>
+  <details>
+    <summary data-t="recent"></summary>
     <ul id="recent"></ul>
     <p class="empty" id="none" data-t="none" hidden></p>
-  </section>
+  </details>
+  <details>
+  <summary data-t="lend"></summary>
   <form id="settings">
-    <h2 data-t="lend"></h2>
     <label class="slide"><span data-t="cores"></span><output id="cpus-text"></output><input type="range" id="cpus" min="1" step="1"></label>
     <label class="slide"><span data-t="memory"></span><output id="memory-text"></output><input type="range" id="memory" min="1" step="1"></label>
     <label class="check"><span><span data-t="card"></span><small id="card-note"></small></span><input type="checkbox" role="switch" id="gpu"></label>
     <div class="buttons" id="save" hidden><button type="submit" class="main" data-t="save"></button><button type="reset" data-t="undo"></button></div>
   </form>
+  </details>
 </main>
 <p class="over" id="over" hidden></p>
 </body>

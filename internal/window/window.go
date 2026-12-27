@@ -1,7 +1,7 @@
-// Package window is a small control panel for the owner of a machine. It is a local page, served only
-// while it is open.
+// Package window is a small control panel for the owner of a machine: a window of the system where
+// Python and PySide6 are installed, a local page in the browser elsewhere.
 //
-// Any web site can try to talk to a local server, so: it listens on 127.0.0.1 with a random port, the
+// The page is served only while it is open. Any web site can try to talk to a local server, so: it listens on 127.0.0.1 with a random port, the
 // link holds a token that works once, every request needs a key kept in the memory of the page, and
 // requests that come from another site or under another name are refused.
 package window
@@ -20,13 +20,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/PierreEbele/sparebox/internal/engine"
 	"github.com/PierreEbele/sparebox/internal/worker"
 )
 
@@ -61,18 +59,26 @@ type server struct {
 	key   string
 	open  int
 	quit  *time.Timer
-	card  bool
-	first map[string]sample // two looks are needed to tell how much processor is used
+	w     *Watcher
 }
 
-func newServer(host string, quit *time.Timer) *server {
-	s := &server{host: host, token: secret(), key: secret(), quit: quit, card: engine.HasNvidia()}
-	_, s.first, _ = s.look(nil)
-	return s
+func newServer(host string, quit *time.Timer, w *Watcher) *server {
+	return &server{host: host, token: secret(), key: secret(), quit: quit, w: w}
 }
 
 // Run opens the window and returns once it is closed.
-func Run(ctx context.Context, open func(url string) error) error {
+func Run(ctx context.Context, w *Watcher) error {
+	if _, err := worker.Load(); err != nil {
+		return err
+	}
+	if err := native(ctx, w); err != errNoNative {
+		return err
+	}
+	return Page(ctx, w, Browser)
+}
+
+// Page shows the window in a browser, for computers without PySide6.
+func Page(ctx context.Context, w *Watcher, open func(url string) error) error {
 	if _, err := worker.Load(); err != nil {
 		return err
 	}
@@ -82,7 +88,7 @@ func Run(ctx context.Context, open func(url string) error) error {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	s := newServer(l.Addr().String(), time.AfterFunc(firstVisit, stop))
+	s := newServer(l.Addr().String(), time.AfterFunc(firstVisit, stop), w)
 	h := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
 	go h.Serve(l)
@@ -162,7 +168,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		if err := q.run(s.card); err != nil {
+		if err := q.run(s.w.card); err != nil {
 			w.WriteHeader(http.StatusConflict)
 			reply(w, map[string]any{"error": err.Error()})
 			return
@@ -213,82 +219,7 @@ func (q order) run(card bool) error {
 	return errors.New("unknown action")
 }
 
-type job struct {
-	Ref      string  `json:"ref"`
-	Command  string  `json:"command"`
-	Phase    string  `json:"phase"`
-	Since    int64   `json:"since"`
-	GPU      bool    `json:"gpu"`
-	CPUs     float64 `json:"cpus"`
-	MemoryMB int64   `json:"memory_mb"`
-	UsedCPU  float64 `json:"used_cpu"`
-	UsedMB   int64   `json:"used_mb"`
-}
-
-type state struct {
-	Lang     string        `json:"lang"`
-	Name     string        `json:"name"`
-	Now      int64         `json:"now"`
-	State    string        `json:"state"` // off, stopped, looking, paused, ready
-	Paused   string        `json:"paused"`
-	ByOwner  bool          `json:"by_owner"`
-	Jobs     []job         `json:"jobs"`
-	Recent   []worker.Past `json:"recent"`
-	CPUs     float64       `json:"cpus"`
-	MemoryMB int64         `json:"memory_mb"`
-	GPU      bool          `json:"gpu"`
-	MaxCPUs  int           `json:"max_cpus"`
-	MaxMB    int64         `json:"max_mb"`
-	Card     bool          `json:"card"`
-}
-
-type sample struct {
-	cpu float64
-	at  time.Time
-}
-
-func (s *server) look(before map[string]sample) (*state, map[string]sample, error) {
-	c, err := worker.Load()
-	if err != nil {
-		return nil, nil, err
-	}
-	st := &state{Lang: "en", Name: c.Name, Now: time.Now().Unix(), State: "ready", ByOwner: worker.Flag("paused"), Jobs: []job{},
-		CPUs: c.CPUs, MemoryMB: c.MemoryMB, GPU: c.GPU, MaxCPUs: runtime.NumCPU(), MaxMB: worker.TotalMB(), Card: s.card}
-	if French() {
-		st.Lang = "fr"
-	}
-	h := worker.History()
-	st.Recent = h[:min(len(h), 6)]
-	after := map[string]sample{}
-	r := worker.ReadStatus()
-	switch {
-	case worker.Flag("off"):
-		st.State = "off"
-	case r == nil:
-		st.State = "stopped"
-	case !r.Connected:
-		st.State = "looking"
-	case st.ByOwner:
-		st.State = "paused"
-	case r.Paused != "" && r.Paused != "paused by its owner":
-		st.State, st.Paused = "paused", r.Paused
-	}
-	if r != nil {
-		for _, j := range r.Jobs {
-			cpu, mb := j.Usage()
-			now := sample{cpu, time.Now()}
-			x := job{Ref: j.Ref, Command: j.Command, Phase: j.Phase, Since: j.Since, GPU: j.GPU, CPUs: j.CPUs, MemoryMB: j.MemoryMB, UsedMB: mb}
-			if old, ok := before[j.Ref]; ok && cpu >= old.cpu {
-				x.UsedCPU = math.Round((cpu-old.cpu)/now.at.Sub(old.at).Seconds()*10) / 10
-			}
-			after[j.Ref] = now
-			st.Jobs = append(st.Jobs, x)
-		}
-	}
-	return st, after, nil
-}
-
-// stream sends the state every second and a half. The window is open as long as it lasts.
+// stream sends the state every two seconds. The window is open as long as it lasts.
 func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.open++
@@ -304,20 +235,18 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	c := http.NewResponseController(w)
 	enc := json.NewEncoder(w)
-	seen := s.first
 	for {
-		st, now, err := s.look(seen)
+		st, err := s.w.Look()
 		if err != nil { // sparebox was removed from this machine
 			return
 		}
-		seen = now
 		if enc.Encode(st) != nil || c.Flush() != nil {
 			return
 		}
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(1500 * time.Millisecond):
+		case <-time.After(Every):
 		}
 	}
 }
@@ -327,7 +256,7 @@ func Browser(url string) error {
 	cmd := []string{"xdg-open", url}
 	for _, b := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "vivaldi"} {
 		if p, err := exec.LookPath(b); err == nil {
-			cmd = []string{p, "--app=" + url, "--window-size=480,900"}
+			cmd = []string{p, "--app=" + url, "--window-size=400,440"}
 			break
 		}
 	}
