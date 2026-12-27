@@ -22,7 +22,9 @@ type Machine struct {
 	Off  bool       `json:"-"` // because its owner turned it off
 	Beat proto.Beat `json:"-"`
 
-	ThirdParty bool `json:"third_party,omitempty"` // it gets only the jobs that allow it
+	ThirdParty bool  `json:"third_party,omitempty"` // it gets only the jobs that allow it
+	Wake       *Wake `json:"wake,omitempty"`
+	waking     waking
 }
 
 func (m *Machine) Alive() bool { return !m.Left && time.Since(m.Seen) < aliveFor }
@@ -50,6 +52,9 @@ func (s *Store) Machine(name string) (*Machine, error) {
 			why, _ := os.ReadFile(s.mpath(name, "bye"))
 			m.Off = m.Left && string(why) != "rest"
 		}
+	}
+	if b, err := os.ReadFile(s.mpath(name, "waking.json")); err == nil && json.Unmarshal(b, &m.waking) == nil && m.Seen.After(m.waking.Failed) && !m.waking.Failed.IsZero() {
+		m.waking = waking{Until: m.waking.Until} // it came back since
 	}
 	return m, nil
 }
@@ -232,6 +237,9 @@ func (m *Machine) CanEver(j *proto.Job) string {
 func (m *Machine) hasRoom(j *proto.Job, jobs []*proto.Job) bool {
 	cpus, mem := m.Beat.CPUs, m.Beat.MemoryMB
 	free := m.Beat.FreeMB
+	if !m.Alive() { // what it said before it fell asleep
+		free = mem
+	}
 	for _, o := range jobs {
 		if o.RunsOn != m.Name || o.Status != proto.Running && o.Status != proto.Offered {
 			continue
@@ -278,20 +286,4 @@ func (s *Store) Next(name string) *proto.Job {
 		}
 	}
 	return nil
-}
-
-// SetThirdParty marks a machine that belongs to someone else, such as a rented one.
-func (s *Store) SetThirdParty(name string, on bool) error {
-	return s.edit(name, func(m *Machine) { m.ThirdParty = on })
-}
-
-func (s *Store) edit(name string, f func(*Machine)) error {
-	return s.Lock(func() error {
-		m, err := s.Machine(name)
-		if err != nil {
-			return err
-		}
-		f(m)
-		return s.saveMachine(m)
-	})
 }

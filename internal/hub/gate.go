@@ -28,7 +28,7 @@ const maxOutput = 20 << 30
 //	output ID.N      send its results
 //	done ID.N CODE   close it
 //	ping             check that the key works
-//	bye              turned off by its owner: do not count on it
+//	bye              turned off by its owner: do not count on it, do not wake it
 //	rest             stopping with the computer: do not count on it for now
 //	leave            revoke this machine's own key
 func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
@@ -158,6 +158,7 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 func (s *Store) serve(name string, in io.Reader, out io.Writer) error {
 	beats := make(chan proto.Beat)
 	stop := make(chan struct{})
+	defer s.WakeUp() // this machine may have fallen asleep with jobs in the queue
 	defer close(stop)
 	go func() {
 		defer close(beats)
@@ -183,7 +184,7 @@ func (s *Store) serve(name string, in io.Reader, out io.Writer) error {
 	defer tick.Stop()
 	last, first := time.Now(), true
 	told := map[string]bool{}
-	for {
+	for round := 0; ; {
 		select {
 		case b, ok := <-beats:
 			if !ok {
@@ -244,6 +245,9 @@ func (s *Store) serve(name string, in io.Reader, out io.Writer) error {
 			}
 			if s.idle() {
 				continue
+			}
+			if round++; round%5 == 0 {
+				s.WakeUp()
 			}
 			var send []string
 			err := s.Lock(func() error {

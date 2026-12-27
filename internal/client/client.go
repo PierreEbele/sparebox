@@ -28,6 +28,7 @@ type Request struct {
 	NoTools   bool     // ignore the list of tools of the project
 	Attached  bool     // give up if this process dies
 	Queue     bool     // wait even if no machine is there
+	GiveUp    bool     // do not wait for machines that are all off
 }
 
 type Sent struct {
@@ -35,6 +36,7 @@ type Sent struct {
 	Jobs    []string
 	Bytes   int64
 	LeftOut []string // secrets and ignored files
+	Waking  []string // sleeping machines that are being woken
 }
 
 const maxParts = 500
@@ -122,8 +124,8 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	}
 
 	j.Status, j.Created = proto.Queued, time.Now()
+	j.GiveUp = (q.Attached || q.GiveUp) && !q.Queue && !j.Retry
 	if q.Attached {
-		j.GiveUp = !q.Queue && !j.Retry
 		j.PID, j.PIDStart = os.Getpid(), hub.ProcStart(os.Getpid())
 	}
 	sent := &Sent{ID: hub.NewID()}
@@ -178,6 +180,7 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	if err != nil {
 		return undo(err)
 	}
+	sent.Waking = s.WakeUp()
 	return sent, nil
 }
 
@@ -228,7 +231,7 @@ func Waiting(s *hub.Store, j *proto.Job) string {
 		case m.CanEver(j) != "" && !m.Seen.IsZero():
 			why = append(why, m.Name+" "+m.CanEver(j))
 		case !m.Alive():
-			why = append(why, m.Name+" is off")
+			why = append(why, m.Name+" is "+m.Status())
 		case m.Beat.Paused != "":
 			why = append(why, m.Name+" is "+m.Beat.Paused)
 		default:
@@ -250,10 +253,10 @@ func possible(s *hub.Store, j *proto.Job, queue bool) error {
 		}
 		switch r := m.CanEver(j); {
 		case !m.Alive() && (m.Seen.IsZero() || r == ""):
-			if queue {
+			if queue || r == "" && m.Wakeable() {
 				return nil
 			}
-			why = append(why, m.Name+" is off")
+			why = append(why, m.Name+" is "+m.Status())
 		case r != "":
 			why = append(why, m.Name+" "+r)
 		default:
@@ -349,6 +352,7 @@ func Wait(ctx context.Context, s *hub.Store, ids []string, onLog func(*proto.Job
 	for round := 0; ; round++ {
 		if round%5 == 0 { // the hub has no service: whoever waits keeps the queue tidy
 			s.Lock(func() error { s.Sweep(); return nil })
+			s.WakeUp()
 		}
 		var still []string
 		for _, id := range left {

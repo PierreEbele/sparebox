@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -491,5 +492,60 @@ func TestOwner(t *testing.T) {
 	})
 	if codes[stopped] != 130 || codes[kept] != 0 {
 		t.Error("history:", codes)
+	}
+}
+
+// A machine frozen like a virtual machine on pause, that belongs to a third party.
+func TestSleepingMachine(t *testing.T) {
+	m := lend(t, "vm", "podman")
+	hub(t, "rm -f woken; mkdir -p w; echo x > w/x")
+	want(t, "sparebox machine third-party vm on && sparebox machine wake vm --wait 90s -- 'touch ~/woken; echo key-1234' && sparebox machine wake vm", 0, "not shown")
+	freeze := func(s string) {
+		if m.cmd == nil {
+			return
+		}
+		sh("pkill", "-"+s, "-P", strconv.Itoa(m.cmd.Process.Pid), "-x", "ssh")
+		sh("kill", "-"+s, strconv.Itoa(m.cmd.Process.Pid))
+	}
+	freeze("STOP")
+	defer freeze("CONT")
+	m.until("asleep", func() bool { o, _ := hub(t, "sparebox status"); return strings.Contains(o, "asleep, can be woken") })
+
+	want(t, run+"-d w -- true", 75, "belongs to a third party")
+	want(t, run+"-d w --on vm -- true", 75, "belongs to a third party")
+	want(t, "ls woken", 2)
+	thawed := make(chan bool)
+	go func() {
+		defer close(thawed)
+		for range 200 {
+			if _, code := hub(t, "ls woken"); code == 0 {
+				freeze("CONT")
+				return
+			}
+			time.Sleep(300 * time.Millisecond)
+		}
+	}()
+	o := want(t, run+"-d w --third-party -- echo hello", 0, "vm is asleep: waking it up, for 1m30s at most", "runs on vm", "hello")
+	<-thawed
+	o += want(t, "touch w/sparebox.third-party; "+run+"-d w -- echo again; sparebox status", 0, "again", "ready", "third party")
+
+	m.stop(syscall.SIGTERM) // as when the computer stops
+	want(t, "sparebox machine wake vm --wait 3s -- 'echo key-1234; true'; sparebox status", 0, "asleep, can be woken")
+	t0 := time.Now()
+	o += want(t, run+"-d w -- true", 75, "vm did not wake up: no sign of it after 3s")
+	if d := time.Since(t0); d > 20*time.Second {
+		t.Error("slow to give up:", d)
+	}
+	o += want(t, run+"-d w -- true; sparebox status", 0, "next try in 5 min")
+	want(t, `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"machines","arguments":{}}}' | sparebox mcp`, 0, "asleep, did not wake up", "third party")
+
+	m.start()
+	os.WriteFile(filepath.Join(m.home, "worker", "off"), nil, 0o600) // what "worker off" does
+	m.stop(syscall.SIGTERM)
+	os.Remove(filepath.Join(m.home, "worker", "off"))
+	want(t, "rm -f woken; sparebox machine wake vm -- touch woken; "+run+"-d w -- true", 75, "vm is off")
+	want(t, "ls woken; pgrep -f '[s]parebox waker'", 1)
+	if strings.Contains(o, "key-1234") {
+		t.Error("the wake command was shown:", o)
 	}
 }

@@ -119,6 +119,26 @@ The first run installs them, and the image is kept for the next ones. It is dele
 
 `--split N` makes N parts, and `--each PATTERN` one part per file. They are spread over the machines that have room. Parts cannot talk to each other: that would mean opening a network between your machines. When a step needs every result, run it afterwards, since the results are all back on the server.
 
+### Wake a sleeping machine
+
+Give a machine a wake command, on the server, and it is woken when a job waits and nobody else can take it soon: at once if no other machine is there, after 30 seconds if they are all full.
+
+```bash
+sparebox machine wake pc -- wakeonlan 00:11:22:33:44:55          # Wake-on-LAN
+sparebox machine wake pc -- ssh homeserver wakeonlan 00:11:22:33:44:55    # from another machine of the same network
+sparebox machine wake vm --wait 5m -- instabox wake my-vm        # a cloud machine that pauses when idle
+sparebox machine wake vm off                                     # never wake it again
+```
+
+- `sparebox run` says that it is waking a machine, waits 3 minutes at most (`--wait` changes it), then ends with code 75.
+- There is one try at a time for each machine. After a failure, the next one comes 5 minutes later, then 10, 20, up to 3 hours.
+- A machine you turned off or put on pause with `sparebox worker` is never woken. One that stopped with the computer can be.
+- The command knows nothing about the job. Neither the command nor what it prints is ever shown, since it may hold a key.
+- The machine must have connected once, and sparebox must start with it: run `loginctl enable-linger` there.
+- sparebox never keeps a machine awake without work. Follow the rules of whoever rents it to you.
+
+The commands above are examples: install and test yours first. Wake-on-LAN has to be turned on in the settings of the computer, and does not cross the Internet, hence the second line.
+
 ### Machines of a third party
 
 A rented machine is a real help, but your files are copied to someone else's computer. Mark it, and it gets nothing by default:

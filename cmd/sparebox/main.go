@@ -44,6 +44,7 @@ On the server (the hub):
   sparebox machine add NAME "KEY"       accept a machine
   sparebox machine remove NAME          revoke its key
   sparebox machine order NAME...        first choice first
+  sparebox machine wake NAME -- COMMAND how to wake it when a job waits (or: off)
   sparebox machine third-party NAME on  only for jobs that allow it (or: off)
   sparebox mcp                          tools for agents, over standard input and output
   sparebox skill                        print instructions for agents
@@ -140,6 +141,11 @@ func dispatch(a []string) (int, error) {
 			return 1, errors.New("refused")
 		}
 		return 0, s.Gate(a[0], os.Getenv("SSH_ORIGINAL_COMMAND"), os.Stdin, os.Stdout)
+	case "waker":
+		if len(a) != 1 {
+			return 1, errors.New("refused")
+		}
+		return 0, s.Waker(a[0])
 	case "run":
 		return run(s, a)
 	case "status":
@@ -283,6 +289,11 @@ func run(s *hub.Store, a []string) (int, error) {
 	}
 	if n := len(s.Notes("")); n > 0 {
 		say("%d tips from other agents: sparebox notes", n)
+	}
+	for _, n := range sent.Waking {
+		if m, err := s.Machine(n); err == nil && m.Wake != nil {
+			say("%s is asleep: waking it up, for %s at most", n, time.Duration(m.Wake.Seconds)*time.Second)
+		}
 	}
 	if detach {
 		fmt.Println(sent.ID)
@@ -432,7 +443,7 @@ func status(s *hub.Store) {
 				n++
 			}
 		}
-		st := "off"
+		st := m.Status()
 		if m.Alive() {
 			st = "ready"
 			if n > 0 {
@@ -507,10 +518,36 @@ func status(s *hub.Store) {
 
 func machineCmd(s *hub.Store, a []string) error {
 	if len(a) == 0 {
-		return errors.New("usage: sparebox machine add|remove|order|third-party")
+		return errors.New("usage: sparebox machine add|remove|order|wake|third-party")
 	}
 	outside := slices.Contains(a, "--third-party")
 	switch {
+	case a[0] == "wake" && len(a) == 3 && a[2] == "off":
+		return s.SetWake(a[1], "", 0)
+	case a[0] == "wake" && len(a) == 2:
+		m, err := s.Machine(a[1])
+		if err != nil {
+			return err
+		}
+		if m.Wake == nil {
+			fmt.Printf("%s has no wake command.\n", a[1])
+		} else {
+			fmt.Printf("%s has a wake command, not shown here since it may hold a key. It gets %s to come back.\n", a[1], time.Duration(m.Wake.Seconds)*time.Second)
+		}
+		return nil
+	case a[0] == "wake" && len(a) > 3:
+		wait, rest := hub.WakeWait, a[2:]
+		if rest[0] == "--wait" {
+			d, err := time.ParseDuration(rest[1])
+			if err != nil {
+				return errors.New("--wait: write a time such as 3m or 90s")
+			}
+			wait, rest = d, rest[2:]
+		}
+		if len(rest) < 2 || rest[0] != "--" {
+			return errors.New("usage: sparebox machine wake NAME [--wait 3m] -- COMMAND")
+		}
+		return s.SetWake(a[1], shell(rest[1:]), wait)
 	case a[0] == "third-party" && len(a) == 3 && (a[2] == "on" || a[2] == "off"):
 		return s.SetThirdParty(a[1], a[2] == "on")
 	case a[0] == "add" && len(a) >= 3:

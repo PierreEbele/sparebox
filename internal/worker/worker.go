@@ -241,7 +241,7 @@ func (w *Worker) beat() proto.Beat {
 	over := w.load.over(cg, w.conf().BusyAt)
 	switch {
 	case Flag("paused"):
-		b.Paused = "paused by its owner"
+		b.Paused = proto.PausedByOwner
 	case freeGB(w.e.Root) < float64(w.conf().MinFreeGB)+1:
 		b.Paused = "disk almost full"
 	case over:
@@ -318,7 +318,7 @@ func (w *Worker) accept(j *proto.Job) error {
 	}
 	switch {
 	case Flag("paused"):
-		return errors.New("paused by its owner")
+		return errors.New(proto.PausedByOwner)
 	case !(j.CPUs >= 0.1) || j.CPUs > cpus+1e-6 || math.IsNaN(j.CPUs) || j.MemoryMB < 64 || j.MemoryMB > mem:
 		return errors.New("not enough room")
 	case j.Minutes < 1 || j.Minutes > w.conf().MaxMinutes:

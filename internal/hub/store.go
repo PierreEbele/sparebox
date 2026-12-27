@@ -28,10 +28,13 @@ const (
 	keepResult = 7 * 24 * time.Hour
 )
 
-type Store struct{ Dir string }
+type Store struct {
+	Dir   string
+	spawn func(name string) error // starts a waker
+}
 
 func Open() (*Store, error) {
-	s := &Store{filepath.Join(proto.Home(), "hub")}
+	s := &Store{Dir: filepath.Join(proto.Home(), "hub"), spawn: spawnWaker}
 	for _, d := range []string{"jobs", "history", "machines"} {
 		if err := os.MkdirAll(filepath.Join(s.Dir, d), 0o700); err != nil {
 			return nil, err
@@ -178,14 +181,22 @@ func (s *Store) lose(j *proto.Job, why string) {
 	}
 }
 
-// deserted tells whether every machine that could run a job has been off for a while.
-func (s *Store) deserted(j *proto.Job) bool {
+// deserted tells why nobody will run a job: every machine that could has been off for a while, or did
+// not wake up. It returns "" as long as there is hope.
+func (s *Store) deserted(j *proto.Job) string {
+	why := "every machine that could run this is off"
 	for _, m := range s.Machines() {
-		if m.CanEver(j) == "" && (m.Alive() || time.Since(m.Seen) < giveUp) {
-			return false
+		if m.CanEver(j) != "" {
+			continue
+		}
+		if m.Alive() || m.Wakeable() || !m.Asleep() && time.Since(m.Seen) < giveUp {
+			return ""
+		}
+		if m.Asleep() {
+			why = m.Name + " did not wake up: " + m.waking.Why
 		}
 	}
-	return true
+	return why
 }
 
 // Sweep brings every job up to date. Call it with the lock held.
@@ -200,8 +211,10 @@ func (s *Store) Sweep() {
 		case proto.Queued:
 			if j.Cancel {
 				end(j, proto.CodeCancelled, "cancelled")
-			} else if j.GiveUp && s.deserted(j) {
-				end(j, proto.CodeUnavailable, "every machine that could run this is off")
+			} else if j.GiveUp {
+				if why := s.deserted(j); why != "" {
+					end(j, proto.CodeUnavailable, why)
+				}
 			}
 		case proto.Offered:
 			if j.Cancel {

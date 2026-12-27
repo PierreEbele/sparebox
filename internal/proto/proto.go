@@ -29,6 +29,9 @@ const (
 	Finished = "finished"
 )
 
+// PausedByOwner is what a machine says when its owner put it on pause.
+const PausedByOwner = "paused by its owner"
+
 // Job is what the hub stores and what a machine receives.
 type Job struct {
 	ID       string   `json:"id"`

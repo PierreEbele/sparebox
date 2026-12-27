@@ -119,6 +119,26 @@ Le premier calcul les installe, et l'image est gardée pour les suivants. Elle e
 
 `--split N` fait N morceaux, et `--each MOTIF` un morceau par fichier. Ils sont répartis sur les machines qui ont de la place. Les morceaux ne peuvent pas se parler : il faudrait ouvrir un réseau entre vos machines. Quand une étape a besoin de tous les résultats, lancez-la ensuite, puisqu'ils sont tous revenus sur le serveur.
 
+### Réveiller une machine endormie
+
+Donnez une commande de réveil à une machine, sur le serveur. Elle est réveillée quand un calcul attend et que personne d'autre ne peut le prendre bientôt : tout de suite si aucune autre machine n'est là, après 30 secondes si elles sont toutes pleines.
+
+```bash
+sparebox machine wake pc -- wakeonlan 00:11:22:33:44:55          # réveil par le réseau (Wake-on-LAN)
+sparebox machine wake pc -- ssh homeserver wakeonlan 00:11:22:33:44:55    # depuis une autre machine du même réseau
+sparebox machine wake vm --wait 5m -- instabox wake my-vm        # une machine cloud qui se met en pause sans travail
+sparebox machine wake vm off                                     # ne plus jamais la réveiller
+```
+
+- `sparebox run` dit qu'il réveille une machine, attend 3 minutes au maximum (`--wait` change ce délai), puis rend le code 75.
+- Un seul essai à la fois par machine. Après un échec, le suivant vient 5 minutes plus tard, puis 10, 20, jusqu'à 3 heures.
+- Une machine que vous avez coupée ou mise en pause avec `sparebox worker` n'est jamais réveillée. Une machine arrêtée avec l'ordinateur peut l'être.
+- La commande ne sait rien du calcul. Ni la commande ni ce qu'elle affiche ne sont montrés, car elle peut contenir une clé.
+- La machine doit s'être déjà connectée une fois, et sparebox doit démarrer avec elle : lancez-y `loginctl enable-linger`.
+- sparebox ne garde jamais une machine éveillée sans travail. Respectez les règles de celui qui vous la loue.
+
+Ces commandes sont des exemples : installez et essayez la vôtre d'abord. Le réveil par le réseau s'active dans les réglages de l'ordinateur et ne traverse pas Internet, d'où la deuxième ligne.
+
 ### Machines chez un tiers
 
 Une machine louée est un vrai renfort, mais vos fichiers sont copiés sur l'ordinateur de quelqu'un d'autre. Marquez-la, et elle ne reçoit rien par défaut :

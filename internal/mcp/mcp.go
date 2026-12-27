@@ -39,7 +39,7 @@ func tool(name, text string, readOnly bool, required []string, props obj) obj {
 }
 
 var tools = []obj{
-	tool("machines", "List the machines that can take work, with the cores, memory and images they lend.", true, nil, obj{}),
+	tool("machines", "List the machines that can take work, with the cores, memory and images they lend. One that is asleep and can be woken is woken by run when it is needed.", true, nil, obj{}),
 	tool("run", "Run a command on another machine, in a throwaway box without network. The folder is copied there and the named results come back into it. Use it for heavy work. Waits a little, then returns an id to follow with wait.", false,
 		[]string{"dir", "command"}, obj{
 			"dir":          prop("string", "Absolute path of the project folder to send. Secrets and .git are left out."),
@@ -146,24 +146,18 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 	case "machines":
 		var b strings.Builder
 		for _, m := range s.Machines() {
-			st := "off"
-			if m.Alive() {
-				if st = "ready"; m.Beat.Paused != "" {
-					st = m.Beat.Paused
-				}
-			}
 			whose := ""
 			if m.ThirdParty {
 				whose = ", belongs to a third party"
 			}
-			fmt.Fprintf(&b, "%s: %s%s, %g cores, %d MB, graphics card: %t, images: %s\n", m.Name, st, whose, m.Beat.CPUs, m.Beat.MemoryMB, m.Beat.GPU, strings.Join(m.Beat.Images, " "))
+			fmt.Fprintf(&b, "%s: %s%s, %g cores, %d MB, graphics card: %t, images: %s\n", m.Name, m.Status(), whose, m.Beat.CPUs, m.Beat.MemoryMB, m.Beat.GPU, strings.Join(m.Beat.Images, " "))
 		}
 		if b.Len() == 0 {
 			return "No machine: do the work here.", nil
 		}
 		return b.String(), nil
 	case "run":
-		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each}
+		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each, GiveUp: true}
 		q.Job = proto.Job{Dir: a.Dir, Command: a.Command, Outputs: a.Results, CPUs: a.CPUs, MemoryMB: a.MemoryMB, Minutes: a.Minutes,
 			GPU: a.GPU, Tools: a.Tools, Image: a.Image, Machine: a.Machine, Urgent: a.Urgent, Retry: a.Retry, ThirdParty: a.ThirdParty}
 		if !strings.HasPrefix(a.Dir, "/") {
@@ -185,6 +179,9 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 		head := ""
 		if n := len(sent.LeftOut); n > 0 {
 			head = "Left out: " + strings.Join(sent.LeftOut[:min(n, 10)], ", ") + "\n"
+		}
+		if len(sent.Waking) > 0 {
+			head += "Waking up " + strings.Join(sent.Waking, ", ") + ", which can take a few minutes.\n"
 		}
 		t, err := wait(ctx, s, sent.ID, a.WaitSeconds)
 		return head + t, err
