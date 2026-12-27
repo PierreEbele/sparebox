@@ -267,3 +267,36 @@ func TestThirdParty(t *testing.T) {
 	}
 	_ = named
 }
+
+// The way the documentation tells to use a key: a script reads it from a private file.
+func TestKeyStaysInItsFile(t *testing.T) {
+	const key = "key-5f1e77"
+	s := setup(t)
+	wakers(t, s)
+	d := t.TempDir()
+	os.WriteFile(d+"/key", []byte(key), 0o600)
+	os.WriteFile(d+"/wake.sh", []byte("#!/bin/sh\nWAKE_KEY=$(cat "+d+"/key) || exit 1\nexport WAKE_KEY\n"+
+		"[ \"$WAKE_KEY\" = "+key+" ] && cat /proc/[0-9]*/cmdline > "+d+"/args 2>/dev/null\necho $WAKE_KEY; echo $WAKE_KEY >&2; exit 4\n"), 0o700)
+	machine(t, s, "vm", roomy)
+	nap(s, "vm")
+	if err := s.SetWake("vm", d+"/wake.sh", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	id := job(t, s, func(j *proto.Job) { j.GiveUp = true })
+	s.WakeUp()
+	until(t, "failure", func() bool { return strings.Contains(see(s, "vm"), "code 4") })
+	s.Sweep()
+	if j, _ := s.Get(id); j.Status != proto.Finished || strings.Contains(j.Reason, key) || strings.Contains(see(s, "vm"), key) {
+		t.Error("shown, or still waiting:", j.Status, j.Reason)
+	}
+	args, _ := os.ReadFile(d + "/args")
+	if len(args) == 0 || strings.Contains(string(args), key) {
+		t.Error("the key is in the arguments of a process")
+	}
+	filepath.WalkDir(s.Dir, func(p string, e os.DirEntry, err error) error {
+		if b, _ := os.ReadFile(p); strings.Contains(string(b), key) {
+			t.Error("the key was written in", p)
+		}
+		return nil
+	})
+}

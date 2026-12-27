@@ -135,7 +135,25 @@ sparebox machine wake vm off                                     # never wake it
 - A machine you turned off or put on pause with `sparebox worker` is never woken. One that stopped with the computer can be.
 - The command knows nothing about the job. Neither the command nor what it prints is ever shown, since it may hold a key.
 - The machine must have connected once, and sparebox must start with it: run `loginctl enable-linger` there.
+- sparebox keeps the command as you wrote it, so **never write a key in it**: use a script, as below.
 - sparebox never keeps a machine awake without work. Follow the rules of whoever rents it to you.
+
+When the wake command needs a key, put the key in a private file and let a small script read it. sparebox then knows only the path of the script, and the key is in no setting, no list of processes and no log:
+
+```bash
+mkdir -p ~/.config/wake && chmod 700 ~/.config/wake
+(umask 077; read -rsp "Key: " k; printf '%s' "$k" > ~/.config/wake/vm.key)     # typed, so not kept in the history
+cat > ~/.config/wake/vm.sh <<'EOF'
+#!/bin/sh
+INSTABOX_API_KEY=$(cat "$HOME/.config/wake/vm.key") || exit 1
+export INSTABOX_API_KEY
+exec instabox wake my-vm
+EOF
+chmod 700 ~/.config/wake/vm.sh
+sparebox machine wake vm --wait 5m -- "$HOME/.config/wake/vm.sh"
+```
+
+Agents that run under the same account can read that file. Give the key as few rights as you can: one that wakes a machine may also run commands in it.
 
 The commands above are examples: install and test yours first. Wake-on-LAN has to be turned on in the settings of the computer, and does not cross the Internet, hence the second line.
 

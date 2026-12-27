@@ -135,7 +135,25 @@ sparebox machine wake vm off                                     # ne plus jamai
 - Une machine que vous avez coupée ou mise en pause avec `sparebox worker` n'est jamais réveillée. Une machine arrêtée avec l'ordinateur peut l'être.
 - La commande ne sait rien du calcul. Ni la commande ni ce qu'elle affiche ne sont montrés, car elle peut contenir une clé.
 - La machine doit s'être déjà connectée une fois, et sparebox doit démarrer avec elle : lancez-y `loginctl enable-linger`.
+- sparebox garde la commande telle que vous l'écrivez, donc **n'y mettez jamais de clé** : utilisez un script, comme ci-dessous.
 - sparebox ne garde jamais une machine éveillée sans travail. Respectez les règles de celui qui vous la loue.
+
+Quand le réveil demande une clé, mettez-la dans un fichier privé et laissez un petit script la lire. sparebox ne connaît alors que le chemin du script, et la clé n'est dans aucun réglage, aucune liste de programmes, aucun journal :
+
+```bash
+mkdir -p ~/.config/wake && chmod 700 ~/.config/wake
+(umask 077; read -rsp "Clé : " k; printf '%s' "$k" > ~/.config/wake/vm.key)     # tapée, donc absente de l'historique
+cat > ~/.config/wake/vm.sh <<'EOF'
+#!/bin/sh
+INSTABOX_API_KEY=$(cat "$HOME/.config/wake/vm.key") || exit 1
+export INSTABOX_API_KEY
+exec instabox wake my-vm
+EOF
+chmod 700 ~/.config/wake/vm.sh
+sparebox machine wake vm --wait 5m -- "$HOME/.config/wake/vm.sh"
+```
+
+Les agents qui tournent avec le même compte peuvent lire ce fichier. Donnez à la clé le moins de droits possible : une clé qui réveille une machine peut aussi permettre d'y lancer des commandes.
 
 Ces commandes sont des exemples : installez et essayez la vôtre d'abord. Le réveil par le réseau s'active dans les réglages de l'ordinateur et ne traverse pas Internet, d'où la deuxième ligne.
 
