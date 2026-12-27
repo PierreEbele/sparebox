@@ -96,6 +96,7 @@ Recommencez pour chaque machine, puis choisissez l'ordre : `sparebox machine ord
 
 ```bash
 sparebox run -d . -r dist -- npm run build            # attend le résultat
+sparebox run --on pc -d . -- npm test                 # sur cette machine seulement
 sparebox run -c 4 -m 8g -t 240 -r out -- ./long.sh    # 4 cœurs, 8 Go, 4 heures
 sparebox run --gpu -r out -- python3 train.py         # carte NVIDIA, si la machine la prête
 sparebox run --detach -r out -- ./long.sh             # donne un numéro, pour logs, wait ou cancel

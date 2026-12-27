@@ -96,6 +96,7 @@ Repeat for each machine, then choose who goes first: `sparebox machine order pc 
 
 ```bash
 sparebox run -d . -r dist -- npm run build            # wait for the result
+sparebox run --on pc -d . -- npm test                 # on this machine only
 sparebox run -c 4 -m 8g -t 240 -r out -- ./long.sh    # 4 cores, 8 GB, 4 hours
 sparebox run --gpu -r out -- python3 train.py         # NVIDIA card, if the machine lends it
 sparebox run --detach -r out -- ./long.sh             # prints an id, to use with logs, wait or cancel
