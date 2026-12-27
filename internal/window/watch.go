@@ -7,9 +7,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PierreEbele/sparebox/internal/engine"
+	"github.com/PierreEbele/sparebox/internal/proto"
 	"github.com/PierreEbele/sparebox/internal/worker"
 )
 
@@ -75,7 +77,11 @@ type Watcher struct {
 	jobs          map[string]sample
 	last          time.Time
 	cpu, mem, gpu []float64
+	latest        atomic.Pointer[State]
 }
+
+// Last is the last state seen. It never waits.
+func (w *Watcher) Last() *State { return w.latest.Load() }
 
 func NewWatcher() *Watcher {
 	w := &Watcher{card: engine.HasNvidia(), jobs: map[string]sample{}}
@@ -114,7 +120,7 @@ func (w *Watcher) Look() (*State, error) {
 		st.State = "looking"
 	case st.ByOwner:
 		st.State = "paused"
-	case r.Paused != "" && r.Paused != "paused by its owner":
+	case r.Paused != "" && r.Paused != proto.PausedByOwner:
 		st.State, st.Paused = "paused", r.Paused
 	}
 	if r != nil {
@@ -124,6 +130,7 @@ func (w *Watcher) Look() (*State, error) {
 	if !w.last.IsZero() {
 		st.Age = int64(now.Sub(w.last).Seconds())
 	}
+	w.latest.Store(st)
 	return st, nil
 }
 

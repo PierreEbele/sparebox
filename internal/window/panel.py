@@ -192,7 +192,7 @@ class Row(QWidget):
 class Window(QWidget):
     def __init__(self):
         super().__init__(None, Qt.Tool | Qt.WindowStaysOnTopHint)
-        self.s, self.rows, self.touched, self.recent, self.placed = None, {}, set(), None, False
+        self.s, self.rows, self.touched, self.recent, self.placed, self.n = None, {}, set(), None, False, 0
         self.setFixedWidth(WIDTH)
         b = self.box = QVBoxLayout(self)
         b.setContentsMargins(SIDE, 16, SIDE, 16)
@@ -293,10 +293,19 @@ class Window(QWidget):
         self.raise_()
         self.activateWindow()
         self.placed = True
-        send("shown")
 
-    def closeEvent(self, _):  # Qt does not count this kind of window as the last one
-        QApplication.quit()
+    def leave(self):
+        """Hides, and gets ready for the next time."""
+        self.hide()
+        self.placed = False
+        self.touched.clear()
+        self.power.calm()
+        self.error.hide()
+        self.unfold(None)
+
+    def closeEvent(self, _):
+        self.leave()
+        send("closed", n=self.n)
 
     def switch(self):
         on = self.s["state"] in ("off", "stopped")
@@ -421,8 +430,6 @@ class Window(QWidget):
         self.card.setEnabled(s["card"] or s["gpu"])
         self.show_settings()
         self.fit()
-        if not self.placed:
-            self.place()
 
     def fail(self, text):
         self.error.setText(text)
@@ -435,7 +442,9 @@ class Window(QWidget):
 app = QApplication(["sparebox"])
 app.setApplicationName("sparebox")
 app.setDesktopFileName("sparebox")
-window, rest = Window(), b""
+app.setQuitOnLastWindowClosed(False)  # it only hides
+window, rest, warm = Window(), b"", []
+send("ready")
 
 
 def read():
@@ -446,7 +455,18 @@ def read():
         return
     *lines, rest = (rest + b).split(b"\n")
     for m in map(json.loads, lines):
-        window.fail(m["error"]) if "error" in m else window.draw(m)
+        if "error" in m:
+            window.fail(m["error"])
+        elif "show" in m:
+            window.n = m["show"]
+            window.draw(m["state"])
+            window.place()
+        elif "hide" in m:
+            window.leave()
+        else:
+            window.draw(m)
+            if not window.placed and not warm:
+                warm.append(window.grab())  # fonts and theme are loaded now, not at the first click
 
 
 bell = QSocketNotifier(0, QSocketNotifier.Read)

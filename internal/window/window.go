@@ -68,13 +68,9 @@ func newServer(host string, quit *time.Timer, w *Watcher) *server {
 
 // Run opens the window and returns once it is closed.
 func Run(ctx context.Context, w *Watcher) error {
-	if _, err := worker.Load(); err != nil {
-		return err
-	}
-	if err := native(ctx, w); err != errNoNative {
-		return err
-	}
-	return Page(ctx, w, Browser)
+	p := NewPanel(w)
+	defer p.Stop()
+	return p.Show(ctx)
 }
 
 // Page shows the window in a browser, for computers without PySide6.

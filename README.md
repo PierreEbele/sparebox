@@ -197,7 +197,7 @@ The icon is a small computer screen: grey when your computer is free, orange whe
 
 Click the icon to open a small window, click again to close it. `sparebox window` opens it too. It says whether you can turn the computer off, what is running, and how much processor and memory it used in the last five minutes. From there you can pause, turn off, stop one job, look at the last ones, and change what is lent. It speaks English or French, like your system.
 
-The window needs Python 3 and PySide6 (`python3-pyside6.qtwidgets` on Debian). It runs only while it is open; the icon alone takes about 20 MB. Some Wayland desktops choose where the window goes.
+The window needs Python 3 and PySide6 (`python3-pyside6.qtwidgets` on Debian). It stays ready beside the icon, hidden, so that it comes at once: about 75 MB for both, and next to no processor. Some Wayland desktops choose where the window goes.
 
 Without PySide6, or with `sparebox window --browser`, it is a local page in your browser. That page is served only while it is open, on `127.0.0.1` and a random port, with a link that works once, and it refuses requests from other sites. It loads nothing from the Internet. On a computer shared with people you do not trust, know that another account could see that link in the list of processes while the page opens.
 

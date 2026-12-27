@@ -105,8 +105,11 @@ func Run() error {
 		say = french
 	}
 	watch := window.NewWatcher()
+	panel := window.NewPanel(watch)
+	defer panel.Stop()
+	go panel.Warm() // the window has to come at once
 	t := &toggle{wait: 250 * time.Millisecond, run: func(ctx context.Context) {
-		if err := window.Run(ctx, watch); err != nil {
+		if err := panel.Show(ctx); err != nil {
 			log.Print(err)
 		}
 	}}

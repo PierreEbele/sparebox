@@ -222,34 +222,52 @@ func TestStateAndClosing(t *testing.T) {
 	}
 }
 
-// The window of the system, drawn without a screen: it must show itself, and leave when asked.
-func TestNative(t *testing.T) {
+func needNative(t *testing.T) {
+	t.Helper()
 	if exec.Command("python3", "-I", "-c", "import PySide6.QtWidgets").Run() != nil {
 		t.Skip("PySide6 is missing")
 	}
+	t.Setenv("QT_QPA_PLATFORM", "offscreen") // drawn without a screen
+}
+
+func TestNative(t *testing.T) {
+	needNative(t)
 	home(t)
-	t.Setenv("QT_QPA_PLATFORM", "offscreen")
-	ctx, stop := context.WithTimeout(context.Background(), 4*time.Second)
+	p := NewPanel(NewWatcher())
+	defer p.Stop()
+	if err := p.Warm(); err != nil {
+		t.Fatal(err)
+	}
+	x := p.proc
+	for i := range 3 { // the same process is shown again
+		ctx, stop := context.WithTimeout(context.Background(), 700*time.Millisecond)
+		t0 := time.Now()
+		if err := p.show(ctx); err != nil || time.Since(t0) < 600*time.Millisecond {
+			t.Error(i, "did not stay:", err)
+		}
+		stop()
+	}
+	if p.proc != x || x.n != 3 {
+		t.Error("another process was started")
+	}
+	x.kill() // it comes back after a crash
+	<-x.gone
+	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
 	defer stop()
-	t0 := time.Now()
-	if err := native(ctx, NewWatcher()); err != nil {
-		t.Error(err)
+	if err := p.show(ctx); err != nil || p.proc == x {
+		t.Error("not started again:", err)
 	}
-	if d := time.Since(t0); d < 3*time.Second || d > 6*time.Second {
-		t.Error("closed after", d)
-	}
+	p.Stop()
 	t.Setenv("QT_QPA_PLATFORM", "nothing")
-	if err := native(context.Background(), NewWatcher()); err != errNoNative {
+	if err := p.show(context.Background()); err != errNoNative {
 		t.Error("without a screen:", err)
 	}
 }
 
 // Clicks in the real window, and looks at what changes on the machine.
 func TestNativeButtons(t *testing.T) {
-	py, err := exec.LookPath("python3")
-	if err != nil || exec.Command(py, "-I", "-c", "import PySide6.QtWidgets").Run() != nil {
-		t.Skip("PySide6 is missing")
-	}
+	needNative(t)
+	py, _ := exec.LookPath("python3")
 	w := home(t)
 	bin := t.TempDir()
 	clicks := `
@@ -270,10 +288,11 @@ bell = `
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("QT_QPA_PLATFORM", "offscreen")
+	p := NewPanel(NewWatcher())
+	defer p.Stop()
 	ctx, stop := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stop()
-	if err := native(ctx, NewWatcher()); err != nil || ctx.Err() != nil {
+	if err := p.show(ctx); err != nil || ctx.Err() != nil {
 		t.Fatal("the window did not close with its own button:", err, ctx.Err())
 	}
 	for _, f := range []string{"paused", "stop/a.1"} {
