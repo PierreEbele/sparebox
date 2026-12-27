@@ -171,6 +171,7 @@ func (w *Worker) serve(ctx context.Context) error {
 			w.mu.Lock()
 			w.link = true
 			w.mu.Unlock()
+			w.publish()
 			verb, ref, _ := strings.Cut(l, " ")
 			switch verb {
 			case "offer":
@@ -185,9 +186,6 @@ func (w *Worker) serve(ctx context.Context) error {
 			}
 		case <-t.C:
 			beat = true
-			w.mu.Lock()
-			w.link = true
-			w.mu.Unlock()
 		case <-ctx.Done():
 			stop()
 			x.Wait()

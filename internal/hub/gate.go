@@ -227,6 +227,9 @@ func (s *Store) serve(name string, in io.Reader, out io.Writer) error {
 			if err != nil {
 				return err
 			}
+			if first {
+				fmt.Fprintln(out, "hello")
+			}
 			first = false
 		case <-tick.C:
 			if time.Since(last) > aliveFor {
