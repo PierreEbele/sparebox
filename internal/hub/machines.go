@@ -19,6 +19,7 @@ type Machine struct {
 	Rank int        `json:"rank"`
 	Seen time.Time  `json:"-"`
 	Left bool       `json:"-"` // it said goodbye, and was not heard since
+	Off  bool       `json:"-"` // because its owner turned it off
 	Beat proto.Beat `json:"-"`
 }
 
@@ -44,6 +45,8 @@ func (s *Store) Machine(name string) (*Machine, error) {
 		}
 		if i, err := os.Stat(s.mpath(name, "bye")); err == nil {
 			m.Left = i.ModTime().After(m.Seen)
+			why, _ := os.ReadFile(s.mpath(name, "bye"))
+			m.Off = m.Left && string(why) != "rest"
 		}
 	}
 	return m, nil

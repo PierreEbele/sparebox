@@ -28,7 +28,8 @@ const maxOutput = 20 << 30
 //	output ID.N      send its results
 //	done ID.N CODE   close it
 //	ping             check that the key works
-//	bye              turned off on purpose: do not count on it
+//	bye              turned off by its owner: do not count on it
+//	rest             stopping with the computer: do not count on it for now
 //	leave            revoke this machine's own key
 func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 	if _, err := s.Machine(name); err != nil {
@@ -41,8 +42,8 @@ func (s *Store) Gate(name, request string, in io.Reader, out io.Writer) error {
 	if len(w) == 1 && w[0] == "ping" {
 		return nil
 	}
-	if len(w) == 1 && w[0] == "bye" {
-		return s.Lock(func() error { return proto.WriteFile(s.mpath(name, "bye"), nil, 0o600) })
+	if len(w) == 1 && (w[0] == "bye" || w[0] == "rest") {
+		return s.Lock(func() error { return proto.WriteFile(s.mpath(name, "bye"), []byte(w[0]), 0o600) })
 	}
 	if len(w) == 1 && w[0] == "leave" {
 		return s.RemoveMachine(name)
