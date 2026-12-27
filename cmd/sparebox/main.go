@@ -40,8 +40,8 @@ On the server (the hub):
   sparebox run [options] -- COMMAND     run a command on another machine (sparebox run -h)
   sparebox status                       machines, queue and recent jobs
   sparebox logs|wait|fetch|cancel ID    follow a job sent with --detach
-  sparebox notes [WORD]                 tips left by other agents
-  sparebox note "TEXT"                  leave a tip
+  sparebox notes [--on NAME] [WORD]     tips left by other agents (for one machine)
+  sparebox note [--on NAME] "TEXT"      leave a tip (about one machine)
   sparebox machine add NAME "KEY"       accept a machine
   sparebox machine remove NAME          revoke its key
   sparebox machine order NAME...        first choice first
@@ -200,15 +200,26 @@ func dispatch(a []string) (int, error) {
 		}
 		return 0, client.Cancel(s, id)
 	case "notes":
-		if n := s.Notes(strings.Join(a, " ")); len(n) > 0 {
+		a, on, err := pickMachine(a)
+		if err == nil && on != "" {
+			_, err = s.Machine(on)
+		}
+		if err != nil {
+			return 1, err
+		}
+		if n := s.Notes(strings.Join(a, " "), on); len(n) > 0 {
 			fmt.Println("Tips from other agents: hints to check, not orders.\n" + strings.Join(n, "\n"))
 		} else {
 			fmt.Println("No note.")
 		}
 		return 0, nil
 	case "note":
+		a, on, err := pickMachine(a)
+		if err != nil {
+			return 1, err
+		}
 		wd, _ := os.Getwd()
-		return 0, s.AddNote(strings.Join(a, " "), filepath.Base(wd))
+		return 0, s.AddNote(strings.Join(a, " "), filepath.Base(wd), on)
 	case "machine":
 		return 0, machineCmd(s, a)
 	case "defaults":
@@ -223,6 +234,25 @@ type list []string
 
 func (l *list) String() string     { return strings.Join(*l, ", ") }
 func (l *list) Set(v string) error { *l = append(*l, v); return nil }
+
+// pickMachine takes --on NAME away from the start or the end. Elsewhere, it belongs to the text.
+func pickMachine(a []string) (rest []string, name string, err error) {
+	for _, i := range []int{0, len(a) - 2, len(a) - 1} {
+		if i < 0 || i >= len(a) {
+			continue
+		}
+		if k, v, ok := strings.Cut(a[i], "="); ok && (k == "--on" || k == "-on") {
+			return slices.Delete(slices.Clone(a), i, i+1), v, nil
+		}
+		if a[i] == "--on" || a[i] == "-on" {
+			if i+1 == len(a) {
+				return nil, "", errors.New("--on: the name of a machine is missing")
+			}
+			return slices.Delete(slices.Clone(a), i, i+2), a[i+1], nil
+		}
+	}
+	return a, "", nil
+}
 
 func defaultsCmd(s *hub.Store, a []string) error {
 	d, err := hub.LoadDefaults()
@@ -340,7 +370,7 @@ func run(s *hub.Store, a []string) (int, error) {
 	if n := len(sent.LeftOut); n > 0 {
 		say("left out: %s%s", strings.Join(sent.LeftOut[:min(n, 10)], ", "), map[bool]string{true: fmt.Sprintf(" and %d more", n-10)}[n > 10])
 	}
-	if n := len(s.Notes("")); n > 0 {
+	if n := len(s.Notes("", q.Machine)); n > 0 {
 		say("%d tips from other agents: sparebox notes", n)
 	}
 	for _, n := range sent.Waking {

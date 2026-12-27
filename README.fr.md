@@ -192,7 +192,7 @@ Pour garder un projet sur vos propres machines quels que soient les autres régl
 
 ### Astuces entre agents
 
-`sparebox note "..."` laisse une astuce, et `sparebox notes` les relit. Un agent qui a trouvé la bonne option fait gagner une heure au suivant.
+`sparebox note "..."` laisse une astuce, et `sparebox notes` les relit. Un agent qui a trouvé la bonne option fait gagner une heure au suivant. Avec `--on NOM`, une astuce ne concerne qu'une machine et affiche `@NOM` ; `sparebox notes --on NOM` montre celles-là et les générales.
 
 ## Sécurité
 

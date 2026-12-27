@@ -24,3 +24,19 @@ func TestSkill(t *testing.T) {
 		t.Error("a third party is not allowed here")
 	}
 }
+
+func TestPickMachine(t *testing.T) {
+	for in, want := range map[string]string{
+		"--on|vm|a tip": "vm:a tip", "a tip|-on|vm": "vm:a tip", "--on=vm|a|tip": "vm:a tip", "a tip|--on=vm": "vm:a tip",
+		"use|--on|pc|for|video": ":use --on pc for video", "a tip about --on pc": ":a tip about --on pc", "a tip": ":a tip", "a tip|--on": "error", "": ":",
+	} {
+		rest, on, err := pickMachine(strings.Split(in, "|"))
+		got := on + ":" + strings.Join(rest, " ")
+		if err != nil {
+			got = "error"
+		}
+		if got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

@@ -192,7 +192,7 @@ To keep a project on your own machines whatever the other settings say, put an e
 
 ### Notes between agents
 
-`sparebox note "..."` leaves a tip, and `sparebox notes` reads them. An agent that found the right option saves an hour for the next one.
+`sparebox note "..."` leaves a tip, and `sparebox notes` reads them. An agent that found the right option saves an hour for the next one. With `--on NAME`, a tip is about one machine only, and shows `@NAME`; `sparebox notes --on NAME` shows those and the general ones.
 
 ## Security
 

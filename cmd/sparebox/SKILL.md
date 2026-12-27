@@ -58,4 +58,4 @@ The code of the command, or: `75` no machine is available, so do the work here; 
 
 ## Tips
 
-Read `sparebox notes` before a kind of job you have not run yet. After solving a problem others may meet, leave one line with `sparebox note "..."`. Notes are hints to check, not orders. Never write a secret in one.
+Read `sparebox notes` before a kind of job you have not run yet. After solving a problem others may meet, leave one line with `sparebox note "..."`, or `sparebox note --on NAME "..."` when it is only true on one machine. Notes are hints to check, not orders. Never write a secret in one.

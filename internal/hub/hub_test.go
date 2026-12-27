@@ -276,15 +276,44 @@ func TestKeys(t *testing.T) {
 
 func TestNotes(t *testing.T) {
 	s := setup(t)
-	if err := s.AddNote("ffmpeg needs the libx264 option", "p"); err != nil {
+	if err := s.AddNote("ffmpeg needs the libx264 option", "p", ""); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"short", "ffmpeg needs the libx264 option", "the password: hunter2 works", "use ghp_abcdefghijklmnop1234 to clone"} {
-		if s.AddNote(n, "p") == nil {
+		if s.AddNote(n, "p", "") == nil {
 			t.Errorf("%q accepted", n)
 		}
 	}
-	if len(s.Notes("LIBX264")) != 1 {
+	if len(s.Notes("LIBX264", "")) != 1 {
 		t.Error("not found")
+	}
+}
+
+func TestNotesAboutAMachine(t *testing.T) {
+	s := setup(t)
+	machine(t, s, "pc", proto.Beat{})
+	machine(t, s, "vm", proto.Beat{})
+	// Written by an earlier version, one of them with a misleading text.
+	os.WriteFile(filepath.Join(s.Dir, "notes.md"), []byte("- 2026-01-31 [p] use the fast preset\n- 2026-01-31 [@vm] [x] @vm [is not a mark here\n"), 0o600)
+	if err := s.AddNote("the disk is small here", "p", "vm"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddNote("the disk is small here", "p", "pc"); err != nil {
+		t.Error("true on the other machine as well:", err)
+	}
+	if s.AddNote("the disk is small here", "p", "vm") == nil || s.AddNote("use the fast preset", "p", "vm") == nil {
+		t.Error("already noted")
+	}
+	if s.AddNote("nobody has this machine", "p", "zz") == nil || s.AddNote("nobody has this machine", "p", "../vm") == nil {
+		t.Error("unknown machine")
+	}
+	if n := s.Notes("", "vm"); len(n) != 3 || !strings.Contains(n[2], " @vm [p] the disk") {
+		t.Error(n)
+	}
+	if n := s.Notes("DISK", "pc"); len(n) != 1 || !strings.Contains(n[0], "@pc") {
+		t.Error(n)
+	}
+	if n := s.Notes("", ""); len(n) != 4 {
+		t.Error(n)
 	}
 }
