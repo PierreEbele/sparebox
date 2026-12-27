@@ -3,14 +3,19 @@ package tray
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"log"
 	"math"
 	"os"
 	"os/exec"
-	"sync"
+	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +24,36 @@ import (
 	"github.com/PierreEbele/sparebox/internal/window"
 	"github.com/PierreEbele/sparebox/internal/worker"
 )
+
+// Ask makes the icon show its window. It tells false when there is no icon.
+func Ask() bool {
+	f, err := os.Open(worker.TrayLock())
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil {
+		return false // nobody holds it
+	}
+	b := make([]byte, 20)
+	n, _ := f.Read(b)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b[:n])))
+	return err == nil && pid > 1 && syscall.Kill(pid, syscall.SIGUSR1) == nil
+}
+
+func lock() (*os.File, error) {
+	f, err := os.OpenFile(worker.TrayLock(), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		f.Close()
+		return nil, errors.New("the icon is already there")
+	}
+	f.Truncate(0)
+	_, err = f.WriteString(strconv.Itoa(os.Getpid()))
+	return f, err
+}
 
 // icon draws a box: hollow when idle, filled when working, grey when off.
 func icon(c color.NRGBA, full bool) []byte {
@@ -46,32 +81,26 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	l, err := lock()
+	if err != nil {
+		return err
+	}
+	defer l.Close()
 	grey, green, orange := color.NRGBA{140, 140, 140, 255}, color.NRGBA{46, 160, 100, 255}, color.NRGBA{235, 145, 40, 255}
 	icons := map[string][]byte{"off": icon(grey, false), "ready": icon(green, false), "busy": icon(green, true), "paused": icon(orange, false)}
 	say := english
 	if window.French() {
 		say = french
 	}
-	var mu sync.Mutex
-	var shown *exec.Cmd
-	var at time.Time
-	open := func() { // a separate process: nothing more is kept in memory once it is closed
-		mu.Lock()
-		defer mu.Unlock()
-		if time.Since(at) < 2*time.Second { // a double click
-			return
+	watch := window.NewWatcher()
+	t := &toggle{wait: 250 * time.Millisecond, run: func(ctx context.Context) {
+		if err := window.Run(ctx, watch); err != nil {
+			log.Print(err)
 		}
-		at = time.Now()
-		if shown != nil { // the old window may be hidden: a new one takes its place
-			shown.Process.Signal(syscall.SIGTERM)
-		}
-		shown = nil
-		if c := exec.Command(exe, "window"); c.Start() == nil {
-			shown = c
-			go c.Wait()
-		}
-	}
-	systray.SetOnTapped(open)
+	}}
+	asked := make(chan os.Signal, 1)
+	signal.Notify(asked, syscall.SIGUSR1)
+	systray.SetOnTapped(t.click)
 	systray.Run(func() {
 		systray.SetTitle("sparebox")
 		head := systray.AddMenuItem("", "")
@@ -113,13 +142,15 @@ func Run() error {
 			}
 		}
 		go func() {
-			t := time.NewTicker(3 * time.Second)
+			tick := time.NewTicker(3 * time.Second)
 			for {
 				refresh()
 				select {
-				case <-t.C:
+				case <-tick.C:
+				case <-asked:
+					t.show()
 				case <-show.ClickedCh:
-					open()
+					t.show()
 				case <-pause.ClickedCh:
 					worker.SetFlag("paused", !worker.Flag("paused"))
 				case <-power.ClickedCh:

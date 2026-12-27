@@ -107,6 +107,9 @@ func dispatch(a []string) (int, error) {
 		if len(a) > 0 {
 			return 2, errors.New("usage: sparebox window [--browser]")
 		}
+		if tray.Ask() { // the icon has the curves of the last minutes
+			return 0, nil
+		}
 		return 0, window.Run(ctx, window.NewWatcher())
 	case "tray":
 		switch strings.Join(a, " ") {

@@ -226,3 +226,6 @@ func (c Current) Usage() (cpu float64, mb int64) {
 	}
 	return boxSeconds(c.Cgroup), max(n, 0) >> 20
 }
+
+// TrayLock is held by the icon while it is shown.
+func TrayLock() string { return file("tray.lock") }
