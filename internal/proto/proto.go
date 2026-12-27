@@ -1,0 +1,138 @@
+// Package proto holds the types shared by the hub and the machines.
+package proto
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Exit codes with a meaning of their own.
+const (
+	CodeUnavailable = 75  // no machine could run or finish the job: do it elsewhere
+	CodeDisk        = 122 // too much disk used
+	CodeTimeout     = 124 // time limit reached
+	CodeCancelled   = 130 // cancelled
+)
+
+const (
+	MaxLog     = 20 << 20
+	MaxMinutes = 720
+)
+
+const (
+	Queued   = "queued"
+	Offered  = "offered"
+	Running  = "running"
+	Finished = "finished"
+)
+
+// Job is what the hub stores and what a machine receives.
+type Job struct {
+	ID       string   `json:"id"`
+	Command  string   `json:"command"`
+	Outputs  []string `json:"outputs,omitempty"`
+	CPUs     float64  `json:"cpus"`
+	MemoryMB int64    `json:"memory_mb"`
+	GPU      bool     `json:"gpu,omitempty"`
+	Minutes  int      `json:"minutes"`
+	Image    string   `json:"image,omitempty"`
+	Tools    string   `json:"tools,omitempty"`
+	Machine  string   `json:"machine,omitempty"`
+	Urgent   bool     `json:"urgent,omitempty"`
+	Retry    bool     `json:"retry,omitempty"`
+	Group    string   `json:"group,omitempty"`
+	Part     int      `json:"part,omitempty"`
+	Parts    int      `json:"parts,omitempty"`
+	Item     string   `json:"item,omitempty"`
+
+	Dir      string               `json:"dir,omitempty"`
+	PID      int                  `json:"pid,omitempty"`
+	PIDStart string               `json:"pid_start,omitempty"`
+	Status   string               `json:"status"`
+	RunsOn   string               `json:"runs_on,omitempty"`
+	Attempt  int                  `json:"attempt"`
+	Code     int                  `json:"code"`
+	Reason   string               `json:"reason,omitempty"`
+	Cancel   bool                 `json:"cancel,omitempty"`
+	Skip     map[string]time.Time `json:"skip,omitempty"`
+	Created  time.Time            `json:"created"`
+	Offered  time.Time            `json:"offered,omitzero"`
+	Started  time.Time            `json:"started,omitzero"`
+	Ended    time.Time            `json:"ended,omitzero"`
+}
+
+// ForMachine drops everything a machine has no need to know, such as paths on the hub.
+func (j Job) ForMachine() Job {
+	return Job{ID: j.ID, Command: j.Command, Outputs: j.Outputs, CPUs: j.CPUs, MemoryMB: j.MemoryMB, GPU: j.GPU,
+		Minutes: j.Minutes, Image: j.Image, Tools: j.Tools, Part: j.Part, Parts: j.Parts, Item: j.Item, Attempt: j.Attempt}
+}
+
+// Beat is sent by a machine every few seconds.
+type Beat struct {
+	CPUs       float64  `json:"cpus"`
+	MemoryMB   int64    `json:"memory_mb"`
+	FreeMB     int64    `json:"free_mb"`
+	MaxMinutes int      `json:"max_minutes"`
+	GPU        bool     `json:"gpu"`
+	Tools      bool     `json:"tools"`
+	Images     []string `json:"images"`
+	Paused     string   `json:"paused"`
+	Jobs       []string `json:"jobs"`
+	Version    string   `json:"version"`
+	Arch       string   `json:"arch"`
+}
+
+var (
+	NameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+	JobRE   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
+	ImageRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,40}$`)
+)
+
+// Home is the only directory sparebox writes to.
+func Home() string {
+	if h := os.Getenv("SPAREBOX_HOME"); h != "" {
+		return h
+	}
+	h, err := os.UserHomeDir()
+	if err != nil {
+		h = "/nonexistent"
+	}
+	return filepath.Join(h, ".sparebox")
+}
+
+// Clean removes control characters from text that comes from another machine.
+func Clean(s string, max int) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 32 && r != '\t' && r != '\n' || r >= 0x7f && r < 0xa0 || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+			return -1
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max])
+	}
+	return s
+}
+
+// WriteFile replaces a file in one step, so readers never see half of it.
+func WriteFile(path string, b []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if e := f.Chmod(mode); err == nil {
+		err = e
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
