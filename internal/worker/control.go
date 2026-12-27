@@ -87,8 +87,20 @@ func Setup(c Config, hostKey string, in io.Reader, out io.Writer) error {
 
 const service = "sparebox.service"
 
+// unit asks systemd where it looks: the terminal may use another configuration folder.
 func unit() string {
-	d, _ := os.UserConfigDir()
+	env, _ := exec.Command("systemctl", "--user", "show-environment").Output()
+	home, _ := os.UserHomeDir()
+	return unitPath(string(env), home)
+}
+
+func unitPath(env, home string) string {
+	d := filepath.Join(home, ".config")
+	for _, l := range strings.Split(env, "\n") {
+		if v, ok := strings.CutPrefix(l, "XDG_CONFIG_HOME="); ok && filepath.IsAbs(v) {
+			d = v
+		}
+	}
 	return filepath.Join(d, "systemd", "user", service)
 }
 
