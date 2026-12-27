@@ -1,0 +1,413 @@
+// Package client submits jobs on the hub, for the command line and for agents.
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/PierreEbele/sparebox/internal/hub"
+	"github.com/PierreEbele/sparebox/internal/pack"
+	"github.com/PierreEbele/sparebox/internal/prep"
+	"github.com/PierreEbele/sparebox/internal/proto"
+)
+
+type Request struct {
+	proto.Job          // what to run
+	Exclude   []string // more patterns to leave out
+	Split     int      // number of parts
+	Each      string   // one part per file matching this pattern
+	NoTools   bool     // ignore the list of tools of the project
+	Attached  bool     // give up if this process dies
+	Queue     bool     // wait even if no machine is there
+}
+
+type Sent struct {
+	ID      string // of the job, or of the group
+	Jobs    []string
+	Bytes   int64
+	LeftOut []string // secrets and ignored files
+}
+
+const maxParts = 500
+
+// ErrNobody means that the work should be done elsewhere.
+var ErrNobody = errors.New("no machine can take this job")
+
+// Submit packs the project and queues the job, or one job per part.
+func Submit(s *hub.Store, q Request) (*Sent, error) {
+	j := q.Job
+	dir, err := filepath.Abs(j.Dir)
+	if err == nil {
+		dir, err = filepath.EvalSymlinks(dir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	home, _ := os.UserHomeDir()
+	if h, err := filepath.EvalSymlinks(home); err == nil {
+		home = h
+	}
+	if dir == "/" || dir == home || strings.HasPrefix(home, dir+"/") {
+		return nil, errors.New("choose the folder of one project, not a whole account")
+	}
+	j.Dir = dir
+	if strings.TrimSpace(j.Command) == "" || len(j.Command) > 64<<10 {
+		return nil, errors.New("a command is needed, of 64 KB at most")
+	}
+	for _, o := range j.Outputs {
+		if err := pack.CheckResult(o); err != nil {
+			return nil, err
+		}
+	}
+	if j.CPUs < 0.1 || j.MemoryMB < 64 || j.Minutes < 1 || j.Minutes > proto.MaxMinutes {
+		return nil, fmt.Errorf("limits out of range: at least 0.1 core and 64 MB, from 1 to %d minutes", proto.MaxMinutes)
+	}
+	if !q.NoTools && j.Tools == "" {
+		b, err := os.ReadFile(filepath.Join(dir, prep.File))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		j.Tools = string(b)
+	}
+	r, err := prep.Parse(j.Tools)
+	if err != nil {
+		return nil, err
+	}
+	j.Tools = r.String()
+	if err := possible(s, &j, q.Queue); err != nil {
+		return nil, err
+	}
+
+	ignored, err := pack.Ignored(dir)
+	if err != nil {
+		return nil, err
+	}
+	skip := slices.Concat(pack.Never, ignored, q.Exclude)
+	var items []string
+	parts := max(q.Split, 1)
+	if q.Each != "" {
+		if q.Split > 1 {
+			return nil, errors.New("choose either a number of parts or one part per file")
+		}
+		m, err := filepath.Glob(filepath.Join(dir, q.Each))
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range m {
+			if rel, err := filepath.Rel(dir, f); err == nil && filepath.IsLocal(rel) && !pack.Match(skip, rel) {
+				items = append(items, filepath.ToSlash(rel))
+			}
+		}
+		if parts = len(items); parts == 0 {
+			return nil, fmt.Errorf("no file matches %q", q.Each)
+		}
+	}
+	if parts > maxParts {
+		return nil, fmt.Errorf("%d parts: the most is %d", parts, maxParts)
+	}
+
+	j.Status, j.Created = proto.Queued, time.Now()
+	if q.Attached {
+		j.PID, j.PIDStart = os.Getpid(), hub.ProcStart(os.Getpid())
+	}
+	sent := &Sent{ID: hub.NewID()}
+	if parts > 1 {
+		j.Group, j.Parts = sent.ID, parts
+	}
+	var jobs []proto.Job
+	undo := func(err error) (*Sent, error) {
+		for _, x := range jobs {
+			os.RemoveAll(s.Path(x.ID))
+		}
+		return nil, err
+	}
+	for i := range parts {
+		x := j
+		x.ID = sent.ID
+		if parts > 1 {
+			x.ID, x.Part = hub.NewID(), i+1
+		}
+		if items != nil {
+			x.Item = items[i]
+		}
+		if err := os.Mkdir(s.Path(x.ID), 0o700); err != nil {
+			return undo(err)
+		}
+		jobs = append(jobs, x)
+		in := s.Path(x.ID, "input.tar")
+		if i > 0 && items == nil { // same files for every part: keep them once
+			if err := os.Link(s.Path(jobs[0].ID, "input.tar"), in); err != nil {
+				return undo(err)
+			}
+			continue
+		}
+		n, left, err := packTo(in, dir, skip, items, x.Item)
+		if err != nil {
+			return undo(err)
+		}
+		sent.Bytes += n
+		if i == 0 {
+			sent.LeftOut = left
+		}
+	}
+	err = s.Lock(func() error {
+		for i := range jobs {
+			if err := s.Save(&jobs[i]); err != nil {
+				return err
+			}
+			sent.Jobs = append(sent.Jobs, jobs[i].ID)
+		}
+		return nil
+	})
+	if err != nil {
+		return undo(err)
+	}
+	return sent, nil
+}
+
+func packTo(file, dir string, skip, items []string, item string) (int64, []string, error) {
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer f.Close()
+	var left []string
+	w := &guarded{f: f, dir: filepath.Dir(file)}
+	err = pack.Create(w, dir, []string{"."}, func(rel string) bool {
+		if pack.Match(skip, rel) {
+			left = append(left, rel)
+			return true
+		}
+		return rel != item && slices.Contains(items, rel) // the files of the other parts
+	})
+	return w.n, left, err
+}
+
+// guarded stops before the disk of the hub is full.
+type guarded struct {
+	f       *os.File
+	dir     string
+	n, next int64
+}
+
+func (g *guarded) Write(b []byte) (int, error) {
+	if g.n >= g.next {
+		var s syscall.Statfs_t
+		if syscall.Statfs(g.dir, &s) == nil && int64(s.Bavail)*int64(s.Bsize) < 2<<30 {
+			return 0, errors.New("less than 2 GB free on the hub: send a smaller folder")
+		}
+		g.next = g.n + 256<<20
+	}
+	n, err := g.f.Write(b)
+	g.n += int64(n)
+	return n, err
+}
+
+// Waiting explains why a job is still in the queue.
+func Waiting(s *hub.Store, j *proto.Job) string {
+	var why []string
+	for _, m := range s.Machines() {
+		switch {
+		case j.Machine != "" && j.Machine != m.Name:
+		case !m.Alive():
+			why = append(why, m.Name+" is off")
+		case m.CanEver(j) != "":
+			why = append(why, m.Name+" "+m.CanEver(j))
+		case m.Beat.Paused != "":
+			why = append(why, m.Name+" is "+m.Beat.Paused)
+		default:
+			why = append(why, m.Name+" is full")
+		}
+	}
+	return strings.Join(why, ", ")
+}
+
+func possible(s *hub.Store, j *proto.Job, queue bool) error {
+	ms := s.Machines()
+	if j.Machine != "" && !slices.ContainsFunc(ms, func(m *hub.Machine) bool { return m.Name == j.Machine }) {
+		return fmt.Errorf("unknown machine %q", j.Machine)
+	}
+	var why []string
+	for _, m := range ms {
+		if j.Machine != "" && m.Name != j.Machine {
+			continue
+		}
+		switch r := m.CanEver(j); {
+		case !m.Alive() && (m.Seen.IsZero() || r == ""):
+			if queue {
+				return nil
+			}
+			why = append(why, m.Name+" is off")
+		case r != "":
+			why = append(why, m.Name+" "+r)
+		default:
+			return nil
+		}
+	}
+	if len(ms) == 0 {
+		why = []string{"none was added yet"}
+	}
+	return fmt.Errorf("%w: %s", ErrNobody, strings.Join(why, ", "))
+}
+
+// Resolve finds one job, or every part of a group.
+func Resolve(s *hub.Store, id string) ([]*proto.Job, error) {
+	if !proto.JobRE.MatchString(id) {
+		return nil, hub.ErrUnknown
+	}
+	if j, err := s.Get(id); err == nil {
+		return []*proto.Job{j}, nil
+	}
+	var out []*proto.Job
+	for _, j := range append(s.Jobs(), s.History(300)...) {
+		if j.Group == id {
+			out = append(out, j)
+		}
+	}
+	if len(out) == 0 {
+		return nil, hub.ErrUnknown
+	}
+	slices.SortFunc(out, func(a, b *proto.Job) int { return a.Part - b.Part })
+	return out, nil
+}
+
+func Cancel(s *hub.Store, id string) error {
+	return s.Lock(func() error {
+		js, err := Resolve(s, id)
+		if err != nil {
+			return err
+		}
+		for _, j := range js {
+			if j.Status != proto.Finished {
+				j.Cancel = true
+				if err := s.Save(j); err != nil {
+					return err
+				}
+			}
+		}
+		s.Sweep()
+		return nil
+	})
+}
+
+// Fetch puts the results of a finished job in its project, then forgets its files.
+// taken remembers what earlier parts brought, so that two parts never overwrite each other.
+func Fetch(s *hub.Store, j *proto.Job, taken map[string]bool, say func(string)) error {
+	if j.Status != proto.Finished {
+		return errors.New("not finished yet")
+	}
+	if _, err := os.Stat(s.Path(j.ID)); err != nil {
+		return errors.New("already fetched, or too old")
+	}
+	f, err := os.Open(s.Path(j.ID, "output.tar"))
+	if err == nil {
+		defer f.Close()
+		skipped, err := pack.ExtractResults(f, j.Dir, j.Outputs, func(n string) (string, bool) {
+			if taken[n] {
+				e := path.Ext(n)
+				n = fmt.Sprintf("%s.part-%d%s", strings.TrimSuffix(n, e), j.Part, e)
+			}
+			taken[n] = true
+			say("received " + proto.Clean(n, 300))
+			return n, true
+		})
+		if err != nil {
+			return fmt.Errorf("unpacking the results: %w", err)
+		}
+		for _, n := range skipped {
+			say("ignored " + proto.Clean(n, 300) + " (link, or not asked for)")
+		}
+	}
+	return s.Lock(func() error { s.Archive(j); return nil })
+}
+
+// Wait follows jobs until they are all finished. onLog gets new output, onEnd each finished job.
+func Wait(ctx context.Context, s *hub.Store, ids []string, onLog func(*proto.Job, []byte), onStart, onEnd func(*proto.Job)) error {
+	type seen struct {
+		pos     int64
+		attempt int
+		started bool
+	}
+	at := map[string]*seen{}
+	left := slices.Clone(ids)
+	for round := 0; ; round++ {
+		if round%5 == 0 { // the hub has no service: whoever waits keeps the queue tidy
+			s.Lock(func() error { s.Sweep(); return nil })
+		}
+		var still []string
+		for _, id := range left {
+			j, err := s.Get(id)
+			if err != nil {
+				return err
+			}
+			a := at[id]
+			if a == nil {
+				a = &seen{attempt: j.Attempt}
+				at[id] = a
+			}
+			if j.Attempt != a.attempt {
+				a.pos, a.started, a.attempt = 0, false, j.Attempt
+			}
+			if j.Status == proto.Running && !a.started {
+				a.started = true
+				onStart(j)
+			}
+			a.pos += follow(s.Path(id, "log"), a.pos, func(b []byte) { onLog(j, b) })
+			if j.Status == proto.Finished {
+				onEnd(j)
+			} else {
+				still = append(still, id)
+			}
+		}
+		if left = still; len(left) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func follow(p string, pos int64, f func([]byte)) (n int64) {
+	l, err := os.Open(p)
+	if err != nil {
+		return 0
+	}
+	defer l.Close()
+	buf := make([]byte, 64<<10)
+	for {
+		k, err := l.ReadAt(buf, pos+n)
+		if k > 0 {
+			f(buf[:k])
+			n += int64(k)
+		}
+		if err != nil {
+			return n
+		}
+	}
+}
+
+// Log returns the end of a job's output.
+func Log(s *hub.Store, id string, max int64) string {
+	f, err := os.Open(s.Path(id, "log"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if i, err := f.Stat(); err == nil && i.Size() > max {
+		f.Seek(-max, io.SeekEnd)
+	}
+	b, _ := io.ReadAll(f)
+	return strings.ToValidUTF8(string(b), "")
+}
