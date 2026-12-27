@@ -23,6 +23,7 @@ import (
 	"github.com/PierreEbele/sparebox/internal/mcp"
 	"github.com/PierreEbele/sparebox/internal/proto"
 	"github.com/PierreEbele/sparebox/internal/tray"
+	"github.com/PierreEbele/sparebox/internal/window"
 	"github.com/PierreEbele/sparebox/internal/worker"
 )
 
@@ -52,6 +53,7 @@ On a machine that lends its power:
   sparebox worker set cpus=2 memory=4g  change what is lent
   sparebox worker status
   sparebox worker remove                delete everything, key included
+  sparebox window                       small control panel for the desktop
   sparebox tray                         icon for the desktop
 `
 
@@ -96,6 +98,10 @@ func dispatch(a []string) (int, error) {
 		return 0, nil
 	case "worker":
 		return 0, workerCmd(a)
+	case "window":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return 0, window.Run(ctx, window.Browser)
 	case "tray":
 		return 0, tray.Run()
 	}

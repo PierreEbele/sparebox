@@ -161,6 +161,12 @@ Sur le serveur, `sparebox machine remove NOM` coupe l'accès d'une machine immé
 
 `sparebox tray` affiche une icône avec les mêmes commandes, sur les bureaux qui gèrent ces icônes, comme KDE.
 
+### Fenêtre
+
+Lancez `sparebox window` pour ouvrir une petite fenêtre : allumer, mettre en pause ou couper, voir ce qui tourne et ce que cela utilise, arrêter un calcul, revoir les derniers et changer ce qui est prêté. Elle est en français ou en anglais, selon votre système.
+
+La fenêtre est une page locale dans votre navigateur. Elle n'est servie que pendant qu'elle est ouverte, sur `127.0.0.1` et un port au hasard, avec un lien qui marche une seule fois, et elle refuse les demandes venues d'autres sites. Elle ne charge rien depuis Internet. Sur un ordinateur partagé avec des gens en qui vous n'avez pas confiance, sachez qu'un autre compte pourrait voir ce lien dans la liste des programmes au moment de l'ouverture.
+
 ## Réglages
 
 `sparebox worker set cpus=2 memory=4g` change ce que prête une machine. C'est pris en compte en quelques secondes, pour les calculs suivants. Ceux qui tournent déjà gardent ce qu'ils ont reçu.
