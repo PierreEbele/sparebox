@@ -4,6 +4,8 @@
 
 [English](README.md)
 
+[![CI](https://github.com/PierreEbele/sparebox/actions/workflows/ci.yml/badge.svg)](https://github.com/PierreEbele/sparebox/actions/workflows/ci.yml)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works.fr.dark.svg">
   <img src="docs/how-it-works.fr.light.svg" alt="Les agents déposent des calculs dans une file d'attente sur le serveur. Votre PC et votre serveur maison appellent le serveur en SSH, prennent des calculs, les font dans des boîtes jetables sans réseau et rendent les résultats. Les deux machines ne se parlent jamais.">
@@ -57,13 +59,23 @@ Il faut Linux partout (amd64 ou arm64), un serveur SSH sur le serveur central, e
 
 Avec Podman, le paquet `crun` est conseillé. S'il n'y a que `runc`, souvent venu avec Docker, sparebox marche aussi. `worker setup` démarre une boîte avant de dire que la machine est prête, et explique le problème s'il n'y arrive pas.
 
-Compilez avec Go 1.25 ou plus récent, puis copiez l'unique fichier sur chaque machine :
+sparebox tient en un seul fichier. Sur le serveur et sur chaque machine :
 
 ```bash
-make dist        # dist/sparebox-linux-amd64 et dist/sparebox-linux-arm64
+arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLo sparebox "https://github.com/PierreEbele/sparebox/releases/latest/download/sparebox-linux-$arch"
+install -Dm755 sparebox ~/.local/bin/sparebox
+sparebox version
 ```
 
-ou lancez `make install` sur chaque machine, qui le place dans `~/.local/bin`.
+Si la commande est introuvable, `~/.local/bin` n'est pas encore dans votre `PATH` : reconnectez-vous, ou ajoutez-le. Chaque [version](https://github.com/PierreEbele/sparebox/releases) est accompagnée d'un fichier `SHA256SUMS`. Pour vérifier qu'un programme a bien été construit par ce dépôt : `gh attestation verify sparebox --repo PierreEbele/sparebox`.
+
+Pour le compiler vous-même, avec Go 1.25 ou plus récent :
+
+```bash
+git clone https://github.com/PierreEbele/sparebox && cd sparebox
+make install     # dans ~/.local/bin
+```
 
 **1. Sur la machine qui prête sa puissance :**
 

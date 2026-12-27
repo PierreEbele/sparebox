@@ -4,6 +4,8 @@
 
 [Français](README.fr.md)
 
+[![CI](https://github.com/PierreEbele/sparebox/actions/workflows/ci.yml/badge.svg)](https://github.com/PierreEbele/sparebox/actions/workflows/ci.yml)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works.en.dark.svg">
   <img src="docs/how-it-works.en.light.svg" alt="Agents put jobs in a queue on the server. Your PC and your home server call the server over SSH, take jobs, run them in throwaway boxes without network, and return the results. The two machines never talk to each other.">
@@ -57,13 +59,23 @@ You need Linux on every machine (amd64 or arm64), an SSH server on the hub, and 
 
 With Podman, the package `crun` is recommended. If only `runc` is there, often because it came with Docker, sparebox works with it too. `worker setup` starts a box before it says that the machine is ready, and tells what is wrong if it cannot.
 
-Build with Go 1.25 or later, then copy the single file to each machine:
+sparebox is a single file. On the server and on each machine:
 
 ```bash
-make dist        # dist/sparebox-linux-amd64 and dist/sparebox-linux-arm64
+arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+curl -fLo sparebox "https://github.com/PierreEbele/sparebox/releases/latest/download/sparebox-linux-$arch"
+install -Dm755 sparebox ~/.local/bin/sparebox
+sparebox version
 ```
 
-or, on each machine, `make install`, which puts it in `~/.local/bin`.
+If the command is not found, `~/.local/bin` is not in your `PATH` yet: log in again, or add it. Each [release](https://github.com/PierreEbele/sparebox/releases) comes with a `SHA256SUMS` file. To check that a program was built by this repository: `gh attestation verify sparebox --repo PierreEbele/sparebox`.
+
+To build it yourself, with Go 1.25 or later:
+
+```bash
+git clone https://github.com/PierreEbele/sparebox && cd sparebox
+make install     # into ~/.local/bin
+```
 
 **1. On the machine that lends its power:**
 
