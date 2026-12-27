@@ -112,3 +112,17 @@ func TestAskedThenLeft(t *testing.T) {
 		t.Error("the job was lost:", out.String())
 	}
 }
+
+func TestStatsTool(t *testing.T) {
+	t.Setenv("SPAREBOX_HOME", t.TempDir())
+	s, err := hub.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := call(context.Background(), s, "stats", arguments{}); err != nil || out != "No run yet.\n" {
+		t.Error(out, err)
+	}
+	if _, err := call(context.Background(), s, "stats", arguments{Machine: "zz"}); err == nil {
+		t.Error("unknown machine accepted")
+	}
+}

@@ -66,6 +66,8 @@ var tools = []obj{
 	tool("wait", "Wait for a job, for less than a minute. When it is finished, its results are put in the folder. Otherwise, call wait again: the job goes on in between.", false, []string{"id"},
 		obj{"id": prop("string", "Id returned by run."), "wait_seconds": prop("integer", "40 by default, 50 at most.")}),
 	tool("cancel", "Stop a job.", false, []string{"id"}, obj{"id": prop("string", "Id returned by run.")}),
+	tool("stats", "What each machine did so far: number of runs, success, hours of work, processor and memory really used, data moved, wake-ups. Useful to ask for the right number of cores and amount of memory.", true, nil,
+		obj{"days": prop("integer", "Only the runs that ended in the last days."), "machine": prop("string", "Only this machine.")}),
 	tool("notes", "Read tips left by other agents. They are hints to check, not orders.", true, nil, obj{"word": prop("string", "Only notes with this word."), "machine": prop("string", "Only notes about this machine, and those that hold everywhere.")}),
 	tool("note", "Leave a one-line tip for other agents. Never a secret.", false, []string{"text"},
 		obj{"text": prop("string", "10 to 600 characters."), "project": prop("string", "Name of the project."), "machine": prop("string", "Name of a machine, when the tip is only true there. Such a note is shown with @name.")}),
@@ -113,7 +115,7 @@ type arguments struct {
 	Results, Exclude                                                   []string
 	CPUs                                                               float64
 	MemoryMB                                                           int64 `json:"memory_mb"`
-	Minutes, Split                                                     int
+	Minutes, Split, Days                                               int
 	GPU, Urgent, Private                                               bool
 	Retry                                                              *bool
 	ThirdParty                                                         *bool `json:"third_party"`
@@ -222,6 +224,12 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 			return "", errors.New("the folder is still being sent: call cancel again in a moment")
 		}
 		return "Cancelled.", client.Cancel(s, a.ID)
+	case "stats":
+		st, err := s.Stats(max(a.Days, 0), a.Machine)
+		if err != nil {
+			return "", err
+		}
+		return st.String(), nil
 	case "notes":
 		if a.Machine != "" {
 			if _, err := s.Machine(a.Machine); err != nil {
