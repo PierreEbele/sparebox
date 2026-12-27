@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/PierreEbele/sparebox/internal/worker"
 )
 
 const hubImage = "localhost/sparebox-e2e-hub"
@@ -452,4 +454,42 @@ func TestGraphicsCard(t *testing.T) {
 	hub(t, "mkdir c")
 	want(t, run+"--gpu -d c -- 'nvidia-smi -L; ls /dev | grep -c nvidia'", 0, "GPU 0")
 	want(t, run+"-d c -- 'ls /dev | grep -c nvidia; true'", 0, "0\n")
+}
+
+// The owner stops one job and changes what is lent: the other job must not notice.
+func TestOwner(t *testing.T) {
+	m := lend(t, "owner", "podman")
+	t.Setenv("SPAREBOX_HOME", m.home)
+	hub(t, "mkdir -p own; echo x > own/x")
+	start := func(cmd string) string {
+		o, _ := hub(t, run+"-d own --detach -- '"+cmd+"' 2>/dev/null")
+		id := strings.TrimSpace(o)
+		m.until("log", func() bool { o, _ := hub(t, "sparebox logs "+id); return strings.Contains(o, "go") })
+		return id
+	}
+	kept, stopped := start("echo go; sleep 15; echo end"), start("echo go; sleep 300")
+	m.do("set", "cpus=2", "memory=512m")
+	m.until("new settings", func() bool { o, _ := hub(t, "sparebox status"); return strings.Contains(o, "2 cores, 0.5 GB") })
+	for _, j := range worker.ReadStatus().Jobs {
+		if _, mb := j.Usage(); j.Cgroup == "" || mb > 256 {
+			t.Errorf("usage of %s: %d MB in %q", j.ID, mb, j.Cgroup)
+		}
+		if j.ID == stopped {
+			if err := worker.Stop(j.Ref); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	want(t, "sparebox wait "+stopped, 130, "stopped by the owner")
+	want(t, "sparebox wait "+kept, 0, "end")
+	codes := map[string]int{}
+	m.until("history", func() bool {
+		for _, p := range worker.History() {
+			codes[p.ID] = p.Code
+		}
+		return len(codes) == 2
+	})
+	if codes[stopped] != 130 || codes[kept] != 0 {
+		t.Error("history:", codes)
+	}
 }

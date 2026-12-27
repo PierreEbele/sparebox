@@ -30,6 +30,7 @@ var (
 	errOff       = errors.New("the machine was turned off")
 	errTime      = errors.New("time limit reached")
 	errDisk      = errors.New("too much disk used")
+	errStopped   = errors.New("stopped by the owner of the machine")
 )
 
 type running struct {
@@ -93,6 +94,7 @@ func Run(ctx context.Context, version string) error {
 	}
 	w := &Worker{e: e, version: version, jobs: map[string]*running{}}
 	w.cfg.Store(c)
+	os.RemoveAll(file("stop"))
 	defer os.Remove(file("status.json"))
 	w.pruneImages(ctx)
 	go w.guardDisk(ctx)
@@ -250,7 +252,8 @@ func (w *Worker) publish() {
 	defer w.mu.Unlock()
 	s := Status{PID: os.Getpid(), Connected: w.link, Paused: w.paused, Jobs: []Current{}}
 	for _, r := range w.jobs {
-		s.Jobs = append(s.Jobs, Current{ID: r.job.ID, Command: proto.Clean(r.job.Command, 200), Phase: r.phase, Since: r.since.Unix(), GPU: r.job.GPU})
+		s.Jobs = append(s.Jobs, Current{ID: r.job.ID, Command: proto.Clean(r.job.Command, 200), Phase: r.phase, Since: r.since.Unix(), GPU: r.job.GPU,
+			Ref: r.ref, Cgroup: r.cgroup, CPUs: r.job.CPUs, MemoryMB: r.job.MemoryMB})
 	}
 	slices.SortFunc(s.Jobs, func(a, b Current) int { return strings.Compare(a.ID, b.ID) })
 	if b, _ := json.Marshal(s); !bytes.Equal(b, w.last) {
@@ -359,7 +362,7 @@ func (w *Worker) work(ctx context.Context, r *running) {
 	if err != nil {
 		why = err.Error()
 		switch {
-		case errors.Is(err, errCancelled):
+		case errors.Is(err, errCancelled), errors.Is(err, errStopped):
 			code = proto.CodeCancelled
 		case errors.Is(err, errTime):
 			code = proto.CodeTimeout
@@ -371,6 +374,7 @@ func (w *Worker) work(ctx context.Context, r *running) {
 		sp.say("stopped: %s", why)
 	}
 	log.Printf("job %s ended with code %d %s", r.ref, code, why)
+	remember(Past{ID: r.job.ID, Command: proto.Clean(r.job.Command, 200), Start: r.since.Unix(), End: time.Now().Unix(), Code: code, Reason: why})
 	sp.close()
 	patience := 10 * time.Minute
 	if errors.Is(err, errOff) {
@@ -414,6 +418,7 @@ func (w *Worker) compute(ctx context.Context, r *running, sp *spool, dir string)
 	w.mu.Lock()
 	r.cgroup, r.image = cg, image
 	w.mu.Unlock()
+	w.publish()
 
 	// Files go straight into the box: nothing is written elsewhere on this machine.
 	if err := w.pipeIn(ctx, r); err != nil {
@@ -509,6 +514,10 @@ func (w *Worker) guardDisk(ctx context.Context) {
 		w.mu.Lock()
 		var rs []*running
 		for _, r := range w.jobs {
+			if _, err := os.Stat(stopFile(r.ref)); err == nil {
+				os.Remove(stopFile(r.ref))
+				r.cancel(errStopped)
+			}
 			rs = append(rs, r)
 		}
 		w.mu.Unlock()

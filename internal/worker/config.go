@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/PierreEbele/sparebox/internal/proto"
@@ -149,6 +151,11 @@ type Current struct {
 	Phase   string `json:"phase"`
 	Since   int64  `json:"since"`
 	GPU     bool   `json:"gpu"`
+
+	Ref      string  `json:"ref"`
+	Cgroup   string  `json:"cgroup"`
+	CPUs     float64 `json:"cpus"`
+	MemoryMB int64   `json:"memory_mb"`
 }
 
 // ReadStatus returns nil when the service is not running.
@@ -159,4 +166,63 @@ func ReadStatus() *Status {
 		return nil
 	}
 	return s
+}
+
+// Past is a finished job, kept on this machine for its owner.
+type Past struct {
+	ID      string `json:"id"`
+	Command string `json:"command"`
+	Start   int64  `json:"start"`
+	End     int64  `json:"end"`
+	Code    int    `json:"code"`
+	Reason  string `json:"reason"`
+}
+
+var pastMu sync.Mutex
+
+// History lists the last jobs, newest first.
+func History() []Past {
+	h := []Past{}
+	b, _ := os.ReadFile(file("history.json"))
+	json.Unmarshal(b, &h)
+	return h
+}
+
+func remember(p Past) {
+	pastMu.Lock()
+	defer pastMu.Unlock()
+	h := append([]Past{p}, History()...)
+	b, _ := json.Marshal(h[:min(len(h), 30)])
+	proto.WriteFile(file("history.json"), b, 0o600)
+}
+
+func stopFile(ref string) string { return filepath.Join(file("stop"), ref) }
+
+// Stop asks the service to stop one job. The other ones go on.
+func Stop(ref string) error {
+	s := ReadStatus()
+	if s == nil || !slices.ContainsFunc(s.Jobs, func(j Current) bool { return j.Ref == ref }) {
+		return errors.New("this job is already finished")
+	}
+	if err := os.MkdirAll(file("stop"), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(stopFile(ref), nil, 0o600)
+}
+
+// Usage reads what a running job uses: seconds of processor so far, and memory in MB.
+func (c Current) Usage() (cpu float64, mb int64) {
+	if c.Cgroup == "" {
+		return 0, 0
+	}
+	b, _ := os.ReadFile(filepath.Join(c.Cgroup, "memory.current"))
+	n, _ := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	b, _ = os.ReadFile(filepath.Join(c.Cgroup, "memory.stat"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(l, "inactive_file "); ok { // files the kernel can forget
+			i, _ := strconv.ParseInt(v, 10, 64)
+			n -= i
+		}
+	}
+	return boxSeconds(c.Cgroup), max(n, 0) >> 20
 }
