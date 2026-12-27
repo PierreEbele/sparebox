@@ -197,6 +197,14 @@ sparebox machine add --third-party vm "ssh-ed25519 AAAA..."    # ou plus tard : 
 
 Seuls les calculs que vous autorisez y vont : avec `sparebox run --third-party`, ou pour tout un projet avec un fichier vide nommé `sparebox.third-party` à sa racine. Regardez si ce fichier existe avant de lancer un projet fait par quelqu'un d'autre. `sparebox defaults third-party=on` les autorise pour tous les projets.
 
+Quand vous les autorisez pour tous les projets, une machine peut quand même rester plus limitée que les autres :
+
+```bash
+sparebox machine add --third-party=ask vm "ssh-ed25519 AAAA..."    # ou plus tard : sparebox machine third-party vm ask
+```
+
+Celle-là ignore les réglages par défaut : elle ne reçoit que les projets qui ont le fichier, et les calculs envoyés avec `--third-party`.
+
 Pour garder un projet sur vos propres machines quels que soient les autres réglages, mettez un fichier vide nommé `sparebox.private` à sa racine, ou utilisez `sparebox run --private`. Le choix le plus privé gagne toujours :
 
 - le fichier couvre aussi les dossiers qu'il contient, quand un seul d'entre eux est envoyé ;

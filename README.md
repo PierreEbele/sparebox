@@ -197,6 +197,14 @@ sparebox machine add --third-party vm "ssh-ed25519 AAAA..."    # or, later: spar
 
 Only the jobs you allow go there: with `sparebox run --third-party`, or for a whole project with an empty file named `sparebox.third-party` at its root. Look at that file before you run a project made by someone else. `sparebox defaults third-party=on` allows them for every project.
 
+When you allow them for every project, one machine can still be more limited than the others:
+
+```bash
+sparebox machine add --third-party=ask vm "ssh-ed25519 AAAA..."    # or, later: sparebox machine third-party vm ask
+```
+
+That one ignores the defaults: it only gets the projects that have the file, and the jobs sent with `--third-party`.
+
 To keep a project on your own machines whatever the other settings say, put an empty file named `sparebox.private` at its root, or use `sparebox run --private`. The most private answer always wins:
 
 - the file also covers the folders inside, when only one of them is sent;

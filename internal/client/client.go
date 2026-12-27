@@ -89,12 +89,13 @@ func (q *Request) settle(d hub.Defaults, dir string) {
 		q.Retry = *q.AskRetry
 	}
 	i, err := os.Lstat(filepath.Join(dir, ThirdPartyFile))
-	q.ThirdParty = d.ThirdParty || err == nil && i.Mode().IsRegular()
+	q.Agreed = err == nil && i.Mode().IsRegular()
 	if q.AskThird != nil {
-		q.ThirdParty = *q.AskThird
+		q.Agreed = *q.AskThird
 	}
+	q.ThirdParty = q.Agreed || d.ThirdParty && q.AskThird == nil
 	if q.Private || private(dir) {
-		q.ThirdParty = false
+		q.ThirdParty, q.Agreed = false, false
 	}
 }
 

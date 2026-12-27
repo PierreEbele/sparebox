@@ -61,6 +61,7 @@ type Job struct {
 
 	Dir        string               `json:"dir,omitempty"`
 	ThirdParty bool                 `json:"third_party,omitempty"` // may run on a machine that belongs to someone else
+	Agreed     bool                 `json:"agreed,omitempty"`      // the project or the command said so, not only the defaults
 	GiveUp     bool                 `json:"give_up,omitempty"`     // do not wait for machines that are all off
 	PID        int                  `json:"pid,omitempty"`
 	PIDStart   string               `json:"pid_start,omitempty"`

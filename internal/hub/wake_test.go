@@ -244,7 +244,7 @@ func TestThirdParty(t *testing.T) {
 	s := setup(t)
 	n := wakers(t, s)
 	sleeper(t, s, "vm", "true", true)
-	if err := s.SetThirdParty("vm", true); err != nil {
+	if err := s.SetThirdParty("vm", "on"); err != nil {
 		t.Fatal(err)
 	}
 	no := job(t, s, func(j *proto.Job) { j.GiveUp = true })

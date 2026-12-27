@@ -55,9 +55,13 @@ func (s *Store) SetWake(name, command string, wait time.Duration) error {
 	})
 }
 
-// SetThirdParty marks a machine that belongs to someone else, such as a rented one.
-func (s *Store) SetThirdParty(name string, on bool) error {
-	return s.edit(name, func(m *Machine) { m.ThirdParty = on })
+// SetThirdParty marks a machine that belongs to someone else, such as a rented one: "on", "off", or
+// "ask" when each project has to allow it, whatever the defaults say.
+func (s *Store) SetThirdParty(name, how string) error {
+	if how != "on" && how != "off" && how != "ask" {
+		return errors.New("third-party: write on, off or ask")
+	}
+	return s.edit(name, func(m *Machine) { m.ThirdParty, m.Ask = how != "off", how == "ask" })
 }
 
 func (s *Store) edit(name string, f func(*Machine)) error {

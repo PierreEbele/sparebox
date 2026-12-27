@@ -23,6 +23,7 @@ type Machine struct {
 	Beat proto.Beat `json:"-"`
 
 	ThirdParty bool  `json:"third_party,omitempty"` // it gets only the jobs that allow it
+	Ask        bool  `json:"ask,omitempty"`         // and the defaults of the hub are not enough
 	Wake       *Wake `json:"wake,omitempty"`
 	waking     waking
 }
@@ -216,6 +217,8 @@ func (m *Machine) CanEver(j *proto.Job) string {
 		return "another machine was asked for"
 	case m.ThirdParty && !j.ThirdParty:
 		return "belongs to a third party, which this job does not allow"
+	case m.Ask && !j.Agreed:
+		return "belongs to a third party, and has to be allowed for each project"
 	case b.Paused == proto.DiskTooSmall:
 		return "has a disk too small for its settings"
 	case b.Paused == proto.NoBox:

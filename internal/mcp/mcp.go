@@ -100,7 +100,7 @@ func offered() []obj {
 	}
 	if d.ThirdParty {
 		text += " The owner allows machines of a third party for every project: the folder may be copied to someone else's computer. For a project that must stay on the user's own machines, set private, or put an empty file named sparebox.private at its root."
-		props["third_party"] = prop("boolean", "Machines of a third party are allowed by default here. false keeps this job away from them, like private.")
+		props["third_party"] = prop("boolean", "Machines of a third party are allowed by default here. false keeps this job away from them, like private. true also allows the machines that each project has to allow: only if the user agreed to it for this project.")
 	}
 	if d.Retry {
 		props["retry"] = prop("boolean", "Start again elsewhere if the machine is lost. On by default here: say false if the command must not run twice.")
@@ -196,6 +196,9 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 			whose := ""
 			if m.ThirdParty {
 				whose = ", belongs to a third party"
+			}
+			if m.Ask {
+				whose += ", which each project has to allow"
 			}
 			fmt.Fprintf(&b, "%s: %s%s, %g cores, %d MB, graphics card: %t, images: %s\n", m.Name, m.Status(), whose, m.Beat.CPUs, m.Beat.MemoryMB, m.Beat.GPU, strings.Join(m.Beat.Images, " "))
 		}

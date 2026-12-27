@@ -709,6 +709,10 @@ func TestDefaults(t *testing.T) {
 	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run","arguments":{"dir":"/home/hub/p","command":"cat /kit"%s}}}`
 	want(t, "(echo '"+fmt.Sprintf(call, "")+"'; sleep 10) | sparebox mcp", 0, "yes")
 
+	// The same machine, when each project has to allow it: the defaults are not enough any more.
+	want(t, "sparebox machine third-party guest ask && sparebox status && sparebox run -d p -- true", 75, "each project has to allow it", "allowed for each project")
+	want(t, "touch p/sparebox.third-party && sparebox run -d p -- echo allowed; rm p/sparebox.third-party; sparebox machine third-party guest on", 0, "runs on guest", "allowed")
+
 	// The only machine belongs to a third party: a private project goes nowhere.
 	const no = "guest belongs to a third party"
 	want(t, "sparebox run --private --third-party -d p -- true", 75, no)

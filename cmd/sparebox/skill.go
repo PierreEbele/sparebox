@@ -32,7 +32,7 @@ func skillFor(d hub.Defaults) string {
 	if d.ThirdParty {
 		i := strings.Index(t, "- A machine marked `third party`")
 		j := i + strings.Index(t[i:], "\n")
-		t = t[:i] + "- A machine marked `third party`, such as a rented one, does not belong to the user. It gets jobs here because the owner allowed it, except the private ones." + t[j:]
+		t = t[:i] + "- A machine marked `third party`, such as a rented one, does not belong to the user. It gets jobs here because the owner allowed it, except the private ones. If `sparebox status` says that each project has to allow it, it gets a job only with `--third-party`, or when the project has a file named `sparebox.third-party`: **do not add either by yourself**, the user has to agree to it for that project." + t[j:]
 	}
 	return t
 }

@@ -39,7 +39,11 @@ func machine(t *testing.T, s *hub.Store, name string, third bool, images ...stri
 	if err := s.AddMachine(name, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA"+strings.Repeat(name[:1], 44)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetThirdParty(name, third); err != nil {
+	how := "off"
+	if third {
+		how = "on"
+	}
+	if err := s.SetThirdParty(name, how); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(proto.Beat{CPUs: 8, MemoryMB: 16000, FreeMB: 16000, MaxMinutes: 720, Tools: true, Images: images})
@@ -248,6 +252,50 @@ func TestWaitTellsWhereAShortJobRan(t *testing.T) {
 		}
 		if got := strings.Join(said, ", "); err != nil || got != want {
 			t.Errorf("%s: %q instead of %q, %v", name, got, want, err)
+		}
+	}
+}
+
+// A machine that asks for each project leaves the defaults aside, and nothing else.
+func TestAskForEachProject(t *testing.T) {
+	yes, no := true, false
+	s := store(t, "third-party=on")
+	machine(t, s, "vm", true)
+	if err := s.SetThirdParty("vm", "ask"); err != nil {
+		t.Fatal(err)
+	}
+	if s.SetThirdParty("vm", "maybe") == nil {
+		t.Error("accepted anything")
+	}
+	for name, x := range map[string]struct {
+		dir  string
+		f    func(*Request)
+		want bool
+	}{
+		"only the defaults":  {project(t), nil, false},
+		"named":              {project(t), func(q *Request) { q.Machine = "vm" }, false},
+		"file":               {project(t, ThirdPartyFile), nil, true},
+		"asked":              {project(t), func(q *Request) { q.AskThird = &yes }, true},
+		"refused":            {project(t, ThirdPartyFile), func(q *Request) { q.AskThird = &no }, false},
+		"private":            {project(t, ThirdPartyFile, PrivateFile), func(q *Request) { q.AskThird = &yes }, false},
+		"private one inside": {project(t, ThirdPartyFile, "z/"+PrivateFile), nil, false},
+	} {
+		q := Request{Queue: true}
+		q.Dir, q.Command = x.dir, "true"
+		if x.f != nil {
+			x.f(&q)
+		}
+		_, err := Submit(s, q)
+		if x.want && err != nil || !x.want && (!errors.Is(err, ErrNobody) || !strings.Contains(err.Error(), "third party")) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// Another machine of a third party still follows the defaults.
+	machine(t, s, "rented", true)
+	j := send(t, s, project(t), nil)
+	for _, m := range s.Machines() {
+		if got := m.CanEver(j) == ""; got != (m.Name == "rented") {
+			t.Errorf("%s: %v", m.Name, got)
 		}
 	}
 }

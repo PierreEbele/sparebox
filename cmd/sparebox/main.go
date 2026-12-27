@@ -49,7 +49,7 @@ On the server (the hub):
   sparebox machine remove NAME          revoke its key
   sparebox machine order NAME...        first choice first
   sparebox machine wake NAME -- COMMAND how to wake it when a job waits (or: off)
-  sparebox machine third-party NAME on  only for jobs that allow it (or: off)
+  sparebox machine third-party NAME on  only for jobs that allow it (or: off, ask)
   sparebox defaults [NAME=VALUE...]     image, cpus, memory, minutes, third-party and retry
                                         of the jobs that do not say otherwise
   sparebox mcp                          tools for agents, over standard input and output
@@ -552,6 +552,9 @@ func status(s *hub.Store) {
 		if m.ThirdParty {
 			x += ", third party"
 		}
+		if m.Ask {
+			x += " (each project has to allow it)"
+		}
 		if m.Beat.GPU {
 			x += ", graphics card"
 		}
@@ -615,7 +618,12 @@ func machineCmd(s *hub.Store, a []string) error {
 	if len(a) == 0 {
 		return errors.New("usage: sparebox machine add|remove|order|wake|third-party")
 	}
-	outside := slices.Contains(a, "--third-party")
+	outside := ""
+	for flag, how := range map[string]string{"--third-party": "on", "--third-party=ask": "ask"} {
+		if slices.Contains(a, flag) {
+			outside = how
+		}
+	}
 	switch {
 	case a[0] == "wake" && len(a) == 3 && a[2] == "off":
 		return s.SetWake(a[1], "", 0)
@@ -643,18 +651,18 @@ func machineCmd(s *hub.Store, a []string) error {
 			return errors.New("usage: sparebox machine wake NAME [--wait 3m] -- COMMAND")
 		}
 		return s.SetWake(a[1], shell(rest[1:]), wait)
-	case a[0] == "third-party" && len(a) == 3 && (a[2] == "on" || a[2] == "off"):
-		return s.SetThirdParty(a[1], a[2] == "on")
+	case a[0] == "third-party" && len(a) == 3:
+		return s.SetThirdParty(a[1], a[2])
 	case a[0] == "add" && len(a) >= 3:
-		a = slices.DeleteFunc(a, func(x string) bool { return x == "--third-party" })
+		a = slices.DeleteFunc(a, func(x string) bool { return x == "--third-party" || x == "--third-party=ask" })
 		if len(a) < 3 {
-			return errors.New("usage: sparebox machine add [--third-party] NAME \"KEY\"")
+			return errors.New("usage: sparebox machine add [--third-party[=ask]] NAME \"KEY\"")
 		}
 		if err := s.AddMachine(a[1], strings.Join(a[2:], " ")); err != nil {
 			return err
 		}
-		if outside {
-			if err := s.SetThirdParty(a[1], true); err != nil {
+		if outside != "" {
+			if err := s.SetThirdParty(a[1], outside); err != nil {
 				return err
 			}
 		}
