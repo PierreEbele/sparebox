@@ -120,7 +120,7 @@ func (s *Store) toWake() []string {
 				continue
 			}
 			soon = true
-			if m.hasRoom(j, jobs) {
+			if m.HasRoom(j, jobs) {
 				pick = m
 				break
 			}
@@ -130,7 +130,7 @@ func (s *Store) toWake() []string {
 		}
 		if pick == nil {
 			for _, m := range machines { // best machine first, unless it just failed to wake up
-				if !m.Asleep() || m.CanEver(j) != "" || !m.hasRoom(j, jobs) {
+				if !m.Asleep() || m.CanEver(j) != "" || !m.HasRoom(j, jobs) {
 					continue
 				}
 				if pick == nil || pick.resting() && m.waking.Next.Before(pick.waking.Next) {

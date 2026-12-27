@@ -642,3 +642,37 @@ func TestRunc(t *testing.T) {
 	os.Remove(d + "/broken") // repaired: it comes back by itself
 	want(t, "until sparebox status | grep -q 'runc *ready'; do sleep 1; done; "+run+"-d runc -- true", 0)
 }
+
+// A virtual machine is frozen just before a job comes, and its connection dies without a word.
+func TestFrozenWithAnOffer(t *testing.T) {
+	m := lend(t, "ice", "podman")
+	hub(t, "rm -f woken; mkdir -p ice; echo x > ice/x")
+	want(t, "sparebox machine wake ice --wait 60s -- touch woken", 0)
+	pid := strconv.Itoa(m.cmd.Process.Pid)
+	sh("pkill", "-STOP", "-P", pid, "-x", "ssh") // for good: this connection never says anything again
+	sh("kill", "-STOP", pid)
+	defer sh("kill", "-CONT", pid)
+	back := make(chan time.Time, 1)
+	go func() {
+		for range 300 {
+			if _, code := hub(t, "ls woken"); code == 0 {
+				back <- time.Now()
+				sh("kill", "-CONT", pid)
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		back <- time.Now()
+	}()
+	o := want(t, run+"-d ice -- echo done once", 0, "runs on ice", "done once")
+	if d := time.Since(<-back); d > 15*time.Second {
+		t.Error("slow to start after the machine came back:", d)
+	}
+	if strings.Contains(o, "is full") {
+		t.Error("nothing runs there:", o)
+	}
+	time.Sleep(3 * time.Second)
+	if n := strings.Count(m.log.String(), " started"); n != 1 {
+		t.Errorf("started %d times", n)
+	}
+}

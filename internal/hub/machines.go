@@ -238,7 +238,8 @@ func (m *Machine) CanEver(j *proto.Job) string {
 	return ""
 }
 
-func (m *Machine) hasRoom(j *proto.Job, jobs []*proto.Job) bool {
+// HasRoom tells whether a job fits beside the ones that m has already.
+func (m *Machine) HasRoom(j *proto.Job, jobs []*proto.Job) bool {
 	cpus, mem := m.Beat.CPUs, m.Beat.MemoryMB
 	free := m.Beat.FreeMB
 	if !m.Alive() { // what it said before it fell asleep
@@ -260,7 +261,10 @@ func (m *Machine) hasRoom(j *proto.Job, jobs []*proto.Job) bool {
 	return j.CPUs <= cpus+1e-6 && j.MemoryMB <= mem && j.MemoryMB <= free
 }
 
-func (m *Machine) ready() bool { return m.Alive() && m.Beat.Paused == "" }
+// Fresh tells whether it was heard from just now, so that an offer would reach it.
+func (m *Machine) Fresh() bool { return m.Alive() && time.Since(m.Seen) < freshFor }
+
+func (m *Machine) ready() bool { return m.Fresh() && m.Beat.Paused == "" }
 
 // Next picks the job that machine name should take now, if any. Call it with the lock held.
 func (s *Store) Next(name string) *proto.Job {
@@ -275,7 +279,7 @@ func (s *Store) Next(name string) *proto.Job {
 			if held[m.Name] || !m.ready() || now.Before(j.Skip[m.Name]) || m.CanEver(j) != "" {
 				continue
 			}
-			if !m.hasRoom(j, jobs) {
+			if !m.HasRoom(j, jobs) {
 				if now.Sub(j.Created) > holdAfter {
 					held[m.Name] = true
 				}

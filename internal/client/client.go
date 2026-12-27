@@ -234,6 +234,12 @@ func Waiting(s *hub.Store, j *proto.Job) string {
 			why = append(why, m.Name+" is "+m.Status())
 		case m.Beat.Paused != "":
 			why = append(why, m.Name+" is "+m.Beat.Paused)
+		case time.Now().Before(j.Skip[m.Name]):
+			why = append(why, m.Name+" did not take it, and will be asked again in a moment")
+		case !m.Fresh():
+			why = append(why, m.Name+" says nothing for now")
+		case m.HasRoom(j, s.Jobs()):
+			why = append(why, m.Name+" will be asked in a moment")
 		default:
 			why = append(why, m.Name+" is full")
 		}

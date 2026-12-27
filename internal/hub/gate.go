@@ -207,6 +207,15 @@ func (s *Store) serve(name string, in io.Reader, out io.Writer) error {
 					return err
 				}
 				for _, j := range s.Jobs() {
+					// Offered to a connection that is gone: the next attempt has another number, so the
+					// old offer is worth nothing even if the machine finds it on waking up.
+					if first && j.RunsOn == name && j.Status == proto.Offered {
+						j.Status, j.RunsOn = proto.Queued, ""
+						if err := s.Save(j); err != nil {
+							return err
+						}
+						continue
+					}
 					// The machine restarted and forgot this job.
 					if j.RunsOn == name && j.Status == proto.Running && time.Since(j.Started) > 20*time.Second &&
 						!slices.Contains(b.Jobs, fmt.Sprintf("%s.%d", j.ID, j.Attempt)) {

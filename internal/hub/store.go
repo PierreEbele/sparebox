@@ -20,6 +20,7 @@ import (
 
 const (
 	aliveFor   = 35 * time.Second // a machine is usable if it was heard from this recently
+	freshFor   = 12 * time.Second // it gets an offer only if it was heard from this recently: it may be frozen
 	lostAfter  = 90 * time.Second // its jobs are given up after this long
 	offerFor   = 30 * time.Second // time to confirm an offer
 	giveUp     = 30 * time.Second // machines all off for this long: stop waiting for them
@@ -220,10 +221,13 @@ func (s *Store) Sweep() {
 			if j.Cancel {
 				end(j, proto.CodeCancelled, "cancelled")
 			} else if now.Sub(j.Offered) > offerFor {
-				if j.Skip == nil {
-					j.Skip = map[string]time.Time{}
+				// A machine that said nothing since then is asleep. It did not refuse the job.
+				if m, _ := s.Machine(j.RunsOn); m != nil && m.Seen.After(j.Offered) {
+					if j.Skip == nil {
+						j.Skip = map[string]time.Time{}
+					}
+					j.Skip[j.RunsOn] = now.Add(skipFor)
 				}
-				j.Skip[j.RunsOn] = now.Add(skipFor)
 				j.Status, j.RunsOn = proto.Queued, ""
 			}
 		case proto.Running:

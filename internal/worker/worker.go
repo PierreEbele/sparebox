@@ -29,6 +29,7 @@ var (
 	errCancelled = errors.New("cancelled")
 	errOff       = errors.New("the machine was turned off")
 	errTime      = errors.New("time limit reached")
+	errSlept     = errors.New("this machine was asleep")
 	errDisk      = errors.New("too much disk used")
 	errStopped   = errors.New("stopped by the owner of the machine")
 )
@@ -43,6 +44,9 @@ type running struct {
 	box    string
 	image  string
 }
+
+// slept is longer than anything the loop of serve waits for.
+const slept = 30 * time.Second
 
 type Worker struct {
 	cfg     atomic.Pointer[Config]
@@ -104,16 +108,21 @@ func Run(ctx context.Context, version string) error {
 	go w.guardBox(ctx)
 	go w.guardDisk(ctx)
 	for ctx.Err() == nil {
+		start := time.Now()
 		err := w.serve(ctx)
 		w.mu.Lock()
 		w.link = false
 		w.mu.Unlock()
 		w.publish()
 		if ctx.Err() == nil {
-			log.Printf("hub: %v; trying again in 15 s", err)
+			wait := 15 * time.Second
+			if errors.Is(err, errSlept) || time.Since(start) > time.Minute {
+				wait = time.Second // it worked until now: a job may be waiting for this machine
+			}
+			log.Printf("hub: %v; trying again in %v", err, wait)
 			select {
 			case <-ctx.Done():
-			case <-time.After(15 * time.Second):
+			case <-time.After(wait):
 			}
 		}
 	}
@@ -166,7 +175,15 @@ func (w *Worker) serve(ctx context.Context) error {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	enc := json.NewEncoder(in)
-	for beat := true; ; {
+	for beat, last := true, time.Now(); ; {
+		// After a sleep the connection is often dead without knowing it. SSH would take 45 s to notice.
+		now := time.Now()
+		if now.Sub(last) > slept || now.Round(0).Sub(last.Round(0)) > slept {
+			stop()
+			x.Wait()
+			return errSlept
+		}
+		last = now
 		if beat {
 			if err := enc.Encode(w.beat()); err != nil {
 				stop()
