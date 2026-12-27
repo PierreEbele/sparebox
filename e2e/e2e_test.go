@@ -571,3 +571,47 @@ func TestDiskTooSmall(t *testing.T) {
 	m.do("set", "min-free=2g")
 	want(t, "until sparebox status | grep -q 'tiny *ready'; do sleep 1; done; "+run+"-d tiny -- true", 0)
 }
+
+// What recent versions of runc do, for computers that have an older one: a bind mount with an option
+// it does not know is refused. Podman takes runc when crun is missing.
+const strictRunc = `#!/usr/bin/python3 -I
+import json, os, sys
+known = set("""async atime bind defaults dev diratime dirsync exec iversion lazytime loud mand noatime nodev nodiratime
+noexec noiversion nolazytime nomand norelatime nostrictatime nosuid nosymfollow rbind relatime remount ro rw silent
+strictatime suid sync symfollow private shared slave unbindable rprivate rshared rslave runbindable""".split())
+if "create" in sys.argv:
+    for m in json.load(open(sys.argv[sys.argv.index("--bundle") + 1] + "/config.json"))["mounts"]:
+        o = m.get("options", [])
+        if {"bind", "rbind"} & set(o) and set(o) - known:
+            sys.exit("runc: invalid mount %s: bind mounts cannot have any filesystem-specific options applied" % m["destination"])
+os.execvp("runc", ["runc"] + sys.argv[1:])
+`
+
+func TestRunc(t *testing.T) {
+	if _, err := exec.LookPath("runc"); err != nil {
+		t.Skip("runc is missing")
+	}
+	d := t.TempDir()
+	os.WriteFile(d+"/strict", []byte(strictRunc), 0o755)
+	os.WriteFile(d+"/containers.conf", []byte("[engine]\nruntime = \"strict\"\n[engine.runtimes]\nstrict = [\""+d+"/strict\"]\n"), 0o644)
+	t.Setenv("CONTAINERS_CONF_OVERRIDE", d+"/containers.conf")
+
+	// An image with something in /work: none of it may reach the job.
+	const image = "localhost/sparebox-e2e-work"
+	c := exec.Command("podman", "build", "-q", "-t", image, "-")
+	c.Stdin = strings.NewReader("FROM docker.io/library/debian:trixie-slim\nRUN mkdir -p /work/.deep/er && echo no > /work/.deep/er/trap && chmod 500 /work/.deep\n")
+	if o, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, o)
+	}
+	defer sh("podman", "rmi", image)
+
+	m := lend(t, "runc", "podman", "image.work="+image)
+	if o := m.do("check"); strings.Contains(o, "FAILED") {
+		t.Error(o)
+	}
+	hub(t, "mkdir -p runc; echo hello > runc/a")
+	want(t, run+"-d runc --image work -r b -- 'ls -A; cat a; echo made > b' && cat runc/b", 0, "hello", "made")
+	if o, _ := hub(t, run+"-d runc --image work -- 'ls -A'"); strings.Contains(o, ".deep") {
+		t.Error("the content of the image came along:", o)
+	}
+}

@@ -55,6 +55,8 @@ Each video is one part. Your PC takes as many as it has room for, your home serv
 
 You need Linux on every machine (amd64 or arm64), an SSH server on the hub, and [Podman](https://podman.io) or Docker on the machines that lend their power. Nothing else: no open port, no domain, no VPN, no service on the hub.
 
+With Podman, the package `crun` is recommended. If only `runc` is there, often because it came with Docker, sparebox works with it too.
+
 Build with Go 1.25 or later, then copy the single file to each machine:
 
 ```bash

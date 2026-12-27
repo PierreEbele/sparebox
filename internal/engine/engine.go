@@ -185,12 +185,12 @@ func (e *Engine) Start(ctx context.Context, b Box) error {
 	if _, err := e.out(ctx, "volume", "create", "--label", "sparebox="+e.Instance, b.Name); err != nil {
 		return err
 	}
-	if _, err := e.helper(ctx, b.Name, b.Image, []string{"CHOWN"}, "rw", "box-chown", "/work", e.user()); err != nil {
+	if _, err := e.helper(ctx, b.Name, b.Image, []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"}, "rw", "box-own", "/work", e.user()); err != nil {
 		return err
 	}
 	a := append([]string{"run", "-d"}, e.common(b.Name)...)
 	a = append(a, limits(b.CPUs, b.MemoryMB)...)
-	a = append(a, "--read-only", "--user="+e.user(), "--workdir=/work", "--volume="+b.Name+":/work:rw,nocopy",
+	a = append(a, "--read-only", "--user="+e.user(), "--workdir=/work", "--volume="+b.Name+":/work:"+e.mode("rw"),
 		fmt.Sprintf("--tmpfs=/tmp:rw,nosuid,nodev,size=%dm,mode=1777", max(b.MemoryMB/2, 64)),
 		"--env=HOME=/work", "--env=USER=sparebox", "--env=SPAREBOX=1")
 	shm := max(min(b.MemoryMB/4, 2048), 64)
@@ -213,11 +213,20 @@ func (e *Engine) Start(ctx context.Context, b Box) error {
 	return err
 }
 
-// helper runs one of our own commands on a work volume, with a single extra right.
+// mode keeps what an image has in /work out of the volume. Podman hands "nocopy" over to runc, whose
+// recent versions refuse it: there, box-own empties the volume instead, before anything uses it.
+func (e *Engine) mode(m string) string {
+	if e.Kind == "docker" {
+		m += ",nocopy"
+	}
+	return m
+}
+
+// helper runs one of our own commands on a work volume, with the few extra rights it needs.
 func (e *Engine) helper(ctx context.Context, vol, image string, caps []string, mode string, args ...string) (string, error) {
 	a := append([]string{"run", "--rm"}, e.common(fmt.Sprintf("%s-h%d", vol, time.Now().UnixNano()%1e9))...)
 	a = append(a, limits(1, 256)...)
-	a = append(a, "--read-only", "--user=0:0", "--volume="+vol+":/work:"+mode+",nocopy")
+	a = append(a, "--read-only", "--user=0:0", "--volume="+vol+":/work:"+e.mode(mode))
 	for _, c := range caps {
 		a = append(a, "--cap-add="+c)
 	}

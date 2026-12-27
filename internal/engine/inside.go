@@ -39,7 +39,16 @@ func Inside(args []string) (ok bool, err error) {
 				time.Sleep(time.Second)
 			}
 		}
-	case "box-chown":
+	case "box-own": // a new volume: empty, and owned by the one who works in it
+		old, err := os.ReadDir(args[1])
+		if err != nil {
+			return true, err
+		}
+		for _, f := range old {
+			if err := os.RemoveAll(path.Join(args[1], f.Name())); err != nil {
+				return true, err
+			}
+		}
 		u, g, _ := strings.Cut(args[2], ":")
 		ui, _ := strconv.Atoi(u)
 		gi, _ := strconv.Atoi(g)
