@@ -21,6 +21,8 @@ type Machine struct {
 	Left bool       `json:"-"` // it said goodbye, and was not heard since
 	Off  bool       `json:"-"` // because its owner turned it off
 	Beat proto.Beat `json:"-"`
+
+	ThirdParty bool `json:"third_party,omitempty"` // it gets only the jobs that allow it
 }
 
 func (m *Machine) Alive() bool { return !m.Left && time.Since(m.Seen) < aliveFor }
@@ -203,6 +205,8 @@ func (m *Machine) CanEver(j *proto.Job) string {
 	switch {
 	case j.Machine != "" && j.Machine != m.Name:
 		return "another machine was asked for"
+	case m.ThirdParty && !j.ThirdParty:
+		return "belongs to a third party, which this job does not allow"
 	case j.CPUs > b.CPUs:
 		return fmt.Sprintf("lends %g cores", b.CPUs)
 	case j.MemoryMB > b.MemoryMB:
@@ -274,4 +278,20 @@ func (s *Store) Next(name string) *proto.Job {
 		}
 	}
 	return nil
+}
+
+// SetThirdParty marks a machine that belongs to someone else, such as a rented one.
+func (s *Store) SetThirdParty(name string, on bool) error {
+	return s.edit(name, func(m *Machine) { m.ThirdParty = on })
+}
+
+func (s *Store) edit(name string, f func(*Machine)) error {
+	return s.Lock(func() error {
+		m, err := s.Machine(name)
+		if err != nil {
+			return err
+		}
+		f(m)
+		return s.saveMachine(m)
+	})
 }

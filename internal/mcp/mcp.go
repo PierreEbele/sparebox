@@ -54,6 +54,7 @@ var tools = []obj{
 			"image":        prop("string", "Start from one of the images the machine offers."),
 			"machine":      prop("string", "Run on this machine only."),
 			"urgent":       prop("boolean", "Go first in the queue."),
+			"third_party":  prop("boolean", "Allow machines that belong to a third party, such as a rented one. The folder is copied there. Only if the user agreed to it for this project."),
 			"retry":        prop("boolean", "Start again elsewhere if the machine is lost."),
 			"split":        prop("integer", "Cut into this many parts spread over the machines. Each reads SPAREBOX_PART and SPAREBOX_PARTS."),
 			"each":         prop("string", "One part per file matching this pattern. Each reads SPAREBOX_ITEM."),
@@ -74,7 +75,8 @@ type arguments struct {
 	MemoryMB                                                           int64 `json:"memory_mb"`
 	Minutes, Split                                                     int
 	GPU, Urgent, Retry                                                 bool
-	WaitSeconds                                                        int `json:"wait_seconds"`
+	ThirdParty                                                         bool `json:"third_party"`
+	WaitSeconds                                                        int  `json:"wait_seconds"`
 }
 
 func Serve(s *hub.Store, version string, in io.Reader, out io.Writer) error {
@@ -150,7 +152,11 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 					st = m.Beat.Paused
 				}
 			}
-			fmt.Fprintf(&b, "%s: %s, %g cores, %d MB, graphics card: %t, images: %s\n", m.Name, st, m.Beat.CPUs, m.Beat.MemoryMB, m.Beat.GPU, strings.Join(m.Beat.Images, " "))
+			whose := ""
+			if m.ThirdParty {
+				whose = ", belongs to a third party"
+			}
+			fmt.Fprintf(&b, "%s: %s%s, %g cores, %d MB, graphics card: %t, images: %s\n", m.Name, st, whose, m.Beat.CPUs, m.Beat.MemoryMB, m.Beat.GPU, strings.Join(m.Beat.Images, " "))
 		}
 		if b.Len() == 0 {
 			return "No machine: do the work here.", nil
@@ -159,7 +165,7 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 	case "run":
 		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each}
 		q.Job = proto.Job{Dir: a.Dir, Command: a.Command, Outputs: a.Results, CPUs: a.CPUs, MemoryMB: a.MemoryMB, Minutes: a.Minutes,
-			GPU: a.GPU, Tools: a.Tools, Image: a.Image, Machine: a.Machine, Urgent: a.Urgent, Retry: a.Retry}
+			GPU: a.GPU, Tools: a.Tools, Image: a.Image, Machine: a.Machine, Urgent: a.Urgent, Retry: a.Retry, ThirdParty: a.ThirdParty}
 		if !strings.HasPrefix(a.Dir, "/") {
 			return "", errors.New("dir must be an absolute path")
 		}

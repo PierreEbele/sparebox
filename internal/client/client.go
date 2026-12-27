@@ -39,6 +39,9 @@ type Sent struct {
 
 const maxParts = 500
 
+// ThirdPartyFile, at the root of a project, allows machines that belong to someone else.
+const ThirdPartyFile = "sparebox.third-party"
+
 // ErrNobody means that the work should be done elsewhere.
 var ErrNobody = errors.New("no machine can take this job")
 
@@ -83,6 +86,9 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 		return nil, err
 	}
 	j.Tools = r.String()
+	if i, err := os.Lstat(filepath.Join(dir, ThirdPartyFile)); err == nil && i.Mode().IsRegular() {
+		j.ThirdParty = true
+	}
 	if err := possible(s, &j, q.Queue); err != nil {
 		return nil, err
 	}
@@ -219,10 +225,10 @@ func Waiting(s *hub.Store, j *proto.Job) string {
 	for _, m := range s.Machines() {
 		switch {
 		case j.Machine != "" && j.Machine != m.Name:
+		case m.CanEver(j) != "" && !m.Seen.IsZero():
+			why = append(why, m.Name+" "+m.CanEver(j))
 		case !m.Alive():
 			why = append(why, m.Name+" is off")
-		case m.CanEver(j) != "":
-			why = append(why, m.Name+" "+m.CanEver(j))
 		case m.Beat.Paused != "":
 			why = append(why, m.Name+" is "+m.Beat.Paused)
 		default:

@@ -48,21 +48,22 @@ type Job struct {
 	Parts    int      `json:"parts,omitempty"`
 	Item     string   `json:"item,omitempty"`
 
-	Dir      string               `json:"dir,omitempty"`
-	GiveUp   bool                 `json:"give_up,omitempty"` // do not wait for machines that are all off
-	PID      int                  `json:"pid,omitempty"`
-	PIDStart string               `json:"pid_start,omitempty"`
-	Status   string               `json:"status"`
-	RunsOn   string               `json:"runs_on,omitempty"`
-	Attempt  int                  `json:"attempt"`
-	Code     int                  `json:"code"`
-	Reason   string               `json:"reason,omitempty"`
-	Cancel   bool                 `json:"cancel,omitempty"`
-	Skip     map[string]time.Time `json:"skip,omitempty"`
-	Created  time.Time            `json:"created"`
-	Offered  time.Time            `json:"offered,omitzero"`
-	Started  time.Time            `json:"started,omitzero"`
-	Ended    time.Time            `json:"ended,omitzero"`
+	Dir        string               `json:"dir,omitempty"`
+	ThirdParty bool                 `json:"third_party,omitempty"` // may run on a machine that belongs to someone else
+	GiveUp     bool                 `json:"give_up,omitempty"`     // do not wait for machines that are all off
+	PID        int                  `json:"pid,omitempty"`
+	PIDStart   string               `json:"pid_start,omitempty"`
+	Status     string               `json:"status"`
+	RunsOn     string               `json:"runs_on,omitempty"`
+	Attempt    int                  `json:"attempt"`
+	Code       int                  `json:"code"`
+	Reason     string               `json:"reason,omitempty"`
+	Cancel     bool                 `json:"cancel,omitempty"`
+	Skip       map[string]time.Time `json:"skip,omitempty"`
+	Created    time.Time            `json:"created"`
+	Offered    time.Time            `json:"offered,omitzero"`
+	Started    time.Time            `json:"started,omitzero"`
+	Ended      time.Time            `json:"ended,omitzero"`
 }
 
 // ForMachine drops everything a machine has no need to know, such as paths on the hub.

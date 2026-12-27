@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -43,6 +44,7 @@ On the server (the hub):
   sparebox machine add NAME "KEY"       accept a machine
   sparebox machine remove NAME          revoke its key
   sparebox machine order NAME...        first choice first
+  sparebox machine third-party NAME on  only for jobs that allow it (or: off)
   sparebox mcp                          tools for agents, over standard input and output
   sparebox skill                        print instructions for agents
 
@@ -228,6 +230,7 @@ func run(s *hub.Store, a []string) (int, error) {
 	f.BoolVar(&q.Retry, "retry", false, "start again elsewhere if the machine is lost")
 	f.IntVar(&q.Split, "split", 1, "cut into this many parts, see SPAREBOX_PART and SPAREBOX_PARTS")
 	f.StringVar(&q.Each, "each", "", "one part per file matching this pattern, see SPAREBOX_ITEM")
+	f.BoolVar(&q.ThirdParty, "third-party", false, "allow machines that belong to someone else (or put a file named "+client.ThirdPartyFile+" in the folder)")
 	f.BoolVar(&detach, "detach", false, "do not wait: print the number of the job")
 	f.BoolVar(&q.Queue, "queue", false, "wait even if every machine is off")
 	help := func(w io.Writer) {
@@ -247,14 +250,7 @@ func run(s *hub.Store, a []string) (int, error) {
 		help(os.Stderr)
 		return 2, nil
 	}
-	q.Command = strings.Join(f.Args(), " ")
-	if f.NArg() > 1 {
-		var w []string
-		for _, x := range f.Args() {
-			w = append(w, "'"+strings.ReplaceAll(x, "'", `'\''`)+"'")
-		}
-		q.Command = strings.Join(w, " ")
-	}
+	q.Command = shell(f.Args())
 	var err error
 	if q.MemoryMB, err = size(mem); err != nil {
 		return 2, err
@@ -308,6 +304,18 @@ func run(s *hub.Store, a []string) (int, error) {
 		return proto.CodeCancelled, nil
 	}
 	return code, err
+}
+
+// shell keeps one argument as it is, and quotes several.
+func shell(a []string) string {
+	if len(a) == 1 {
+		return a[0]
+	}
+	var w []string
+	for _, x := range a {
+		w = append(w, "'"+strings.ReplaceAll(x, "'", `'\''`)+"'")
+	}
+	return strings.Join(w, " ")
 }
 
 func say(f string, a ...any) { fmt.Fprintf(os.Stderr, "[sparebox] "+f+"\n", a...) }
@@ -435,6 +443,9 @@ func status(s *hub.Store) {
 			}
 		}
 		x := ""
+		if m.ThirdParty {
+			x += ", third party"
+		}
 		if m.Beat.GPU {
 			x += ", graphics card"
 		}
@@ -496,12 +507,24 @@ func status(s *hub.Store) {
 
 func machineCmd(s *hub.Store, a []string) error {
 	if len(a) == 0 {
-		return errors.New("usage: sparebox machine add|remove|order")
+		return errors.New("usage: sparebox machine add|remove|order|third-party")
 	}
+	outside := slices.Contains(a, "--third-party")
 	switch {
+	case a[0] == "third-party" && len(a) == 3 && (a[2] == "on" || a[2] == "off"):
+		return s.SetThirdParty(a[1], a[2] == "on")
 	case a[0] == "add" && len(a) >= 3:
+		a = slices.DeleteFunc(a, func(x string) bool { return x == "--third-party" })
+		if len(a) < 3 {
+			return errors.New("usage: sparebox machine add [--third-party] NAME \"KEY\"")
+		}
 		if err := s.AddMachine(a[1], strings.Join(a[2:], " ")); err != nil {
 			return err
+		}
+		if outside {
+			if err := s.SetThirdParty(a[1], true); err != nil {
+				return err
+			}
 		}
 		fmt.Printf("%s was added. On that machine, run: sparebox worker check, then sparebox worker on\n", a[1])
 		return nil

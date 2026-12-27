@@ -119,6 +119,16 @@ The first run installs them, and the image is kept for the next ones. It is dele
 
 `--split N` makes N parts, and `--each PATTERN` one part per file. They are spread over the machines that have room. Parts cannot talk to each other: that would mean opening a network between your machines. When a step needs every result, run it afterwards, since the results are all back on the server.
 
+### Machines of a third party
+
+A rented machine is a real help, but your files are copied to someone else's computer. Mark it, and it gets nothing by default:
+
+```bash
+sparebox machine add --third-party vm "ssh-ed25519 AAAA..."    # or, later: sparebox machine third-party vm on
+```
+
+Only the jobs you allow go there: with `sparebox run --third-party`, or for a whole project with an empty file named `sparebox.third-party` at its root. Look at that file before you run a project made by someone else.
+
 ### Notes between agents
 
 `sparebox note "..."` leaves a tip, and `sparebox notes` reads them. An agent that found the right option saves an hour for the next one.

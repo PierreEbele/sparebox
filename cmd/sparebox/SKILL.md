@@ -27,6 +27,10 @@ sparebox run -d . -r out -c 4 -m 8g -t 240 -- ./long-job.sh
 - Ask for what you need: `-c` cores (2), `-m` memory (4g), `-t` minutes (120, 720 at most), `--gpu` for the NVIDIA card.
 - The folder is `/work` in the box. The rest is read-only, apart from `/tmp`, which counts as memory.
 
+## Machines of a third party
+
+- A machine marked `third party`, such as a rented one, does not belong to the user. It gets a job only with `--third-party`, or when the project has a file named `sparebox.third-party`. **Do not add either by yourself**: the folder is copied to someone else's computer, so the user has to agree to it for that project. Without that, let the job run elsewhere, or tell the user.
+
 ## Many files, several machines
 
 The parts are spread over every machine that has room.

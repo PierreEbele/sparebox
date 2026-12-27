@@ -119,6 +119,16 @@ Le premier calcul les installe, et l'image est gardée pour les suivants. Elle e
 
 `--split N` fait N morceaux, et `--each MOTIF` un morceau par fichier. Ils sont répartis sur les machines qui ont de la place. Les morceaux ne peuvent pas se parler : il faudrait ouvrir un réseau entre vos machines. Quand une étape a besoin de tous les résultats, lancez-la ensuite, puisqu'ils sont tous revenus sur le serveur.
 
+### Machines chez un tiers
+
+Une machine louée est un vrai renfort, mais vos fichiers sont copiés sur l'ordinateur de quelqu'un d'autre. Marquez-la, et elle ne reçoit rien par défaut :
+
+```bash
+sparebox machine add --third-party vm "ssh-ed25519 AAAA..."    # ou plus tard : sparebox machine third-party vm on
+```
+
+Seuls les calculs que vous autorisez y vont : avec `sparebox run --third-party`, ou pour tout un projet avec un fichier vide nommé `sparebox.third-party` à sa racine. Regardez si ce fichier existe avant de lancer un projet fait par quelqu'un d'autre.
+
 ### Astuces entre agents
 
 `sparebox note "..."` laisse une astuce, et `sparebox notes` les relit. Un agent qui a trouvé la bonne option fait gagner une heure au suivant.
