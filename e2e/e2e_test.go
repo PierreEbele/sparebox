@@ -246,7 +246,9 @@ func TestIsolation(t *testing.T) {
 				}
 			})
 			t.Run("limits", func(t *testing.T) {
-				want(t, on+"-d "+dir+" -- 'head -c 400m /dev/zero | tail'", 137, "ran out of memory")
+				for range 6 { // the box itself must survive every time
+					want(t, on+"-d "+dir+" -- 'head -c 400m /dev/zero | tail'", 137, "ran out of memory")
+				}
 				want(t, on+"-d "+dir+" -- 'head -c 400m /dev/zero > /tmp/x; echo wrote $?'", 0, "wrote")
 				o := want(t, on+"-d "+dir+" -- 's=$(date +%s%N); a=$(cut -d\" \" -f2 /sys/fs/cgroup/cpu.stat | head -1); (timeout 4 sh -c \"while :; do :; done\" & timeout 4 sh -c \"while :; do :; done\"; wait); b=$(cut -d\" \" -f2 /sys/fs/cgroup/cpu.stat | head -1); echo used $(( (b-a)*1000*100/($(date +%s%N)-s) ))%'", 0, "used")
 				var pc int

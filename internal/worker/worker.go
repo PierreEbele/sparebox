@@ -463,7 +463,7 @@ func (w *Worker) compute(ctx context.Context, r *running, sp *spool, dir string)
 	}
 	w.phase(r, "computing")
 	run, done := context.WithTimeoutCause(ctx, time.Duration(j.Minutes)*time.Minute, errTime)
-	code, err := w.e.Exec(run, r.box, nil, nil, sp, sp, "bash", "-c", j.Command)
+	code, err := w.e.Exec(run, r.box, nil, nil, sp, sp, "bash", "-c", firstToGo, "bash", j.Command)
 	cause := context.Cause(run)
 	done()
 	if cause != nil {
@@ -483,6 +483,10 @@ func (w *Worker) compute(ctx context.Context, r *running, sp *spool, dir string)
 	}
 	return code, stopped(nil)
 }
+
+// firstToGo makes the job the one that Linux kills when the box has no memory left. Without it, Linux
+// often took the program that holds the box as well, and the results and the reason went with it.
+const firstToGo = `echo 1000 2>/dev/null > /proc/self/oom_score_adj; exec bash -c "$1"`
 
 func killed(events string) bool {
 	for _, l := range strings.Split(events, "\n") {
