@@ -266,7 +266,7 @@ Les calculs tournent toujours en priorité basse : vos programmes passent d'abor
 
 La file d'attente est un dossier sur le serveur, `~/.sparebox`. Chaque machine garde une connexion SSH ouverte et attend. Sa clé est liée à une seule commande, `sparebox gate`, qui distribue les calculs dans l'ordre : les urgents d'abord, puis les plus anciens. La première machine de votre ordre de préférence qui a assez de cœurs et de mémoire libres prend le calcul. Un gros calcul qui attend depuis 10 minutes n'est plus doublé par les petits.
 
-Quand la connexion coupe, le calcul continue et l'affichage rattrape son retard. Quand une machine disparaît pendant 90 secondes, l'agent est prévenu, ou le calcul repart ailleurs s'il a été envoyé avec `--retry`.
+Quand la connexion coupe, le calcul continue et l'affichage rattrape son retard. Quand une machine disparaît pendant 90 secondes, l'agent est prévenu, ou le calcul repart ailleurs s'il a été envoyé avec `--retry`. Quand une machine vient de s'arrêter, `sparebox run` l'attend 30 secondes avant de renoncer, car elle redémarre peut-être.
 
 ## Limites
 

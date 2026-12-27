@@ -688,7 +688,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatalf("%v\n%s", err, o)
 	}
 	defer sh("podman", "rmi", image)
-	lend(t, "guest", "podman", "image.kit="+image)
+	guest := lend(t, "guest", "podman", "image.kit="+image)
 	hub(t, "mkdir -p p/sub; echo x > p/sub/x; sparebox machine third-party guest on")
 	defer hub(t, "rm -f .sparebox/hub/defaults.json")
 
@@ -719,6 +719,12 @@ func TestDefaults(t *testing.T) {
 	if o, _ := hub(t, "ls .sparebox/hub/jobs"); strings.TrimSpace(o) != "" {
 		t.Error("left in the queue:", o)
 	}
-	lend(t, "home", "podman", "image.kit="+image)
+	home := lend(t, "home", "podman", "image.kit="+image)
 	want(t, "sparebox run --third-party -d p -- true", 0, "runs on home")
+
+	// A machine that restarts is waited for.
+	home.stop(syscall.SIGTERM)
+	go func() { time.Sleep(4 * time.Second); home.launch() }()
+	want(t, "sparebox run -d p -- echo back", 0, "runs on home", "back")
+	guest.do("status")
 }

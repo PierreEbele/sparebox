@@ -266,7 +266,7 @@ Jobs always run at low priority: your own programs go first.
 
 The queue is a folder on the server, `~/.sparebox`. Each machine keeps one SSH connection open and waits. Its key is tied to a single command, `sparebox gate`, which hands out jobs in order: urgent ones first, then the oldest. The first machine in your order of preference that has enough free cores and memory gets the job. A large job that has waited 10 minutes stops being overtaken by small ones.
 
-When a connection drops, the job goes on and the output catches up later. When a machine disappears for 90 seconds, the agent is told, or the job starts again elsewhere if it was sent with `--retry`.
+When a connection drops, the job goes on and the output catches up later. When a machine disappears for 90 seconds, the agent is told, or the job starts again elsewhere if it was sent with `--retry`. When a machine has just stopped, `sparebox run` waits for it for 30 seconds before it gives up, since it may be restarting.
 
 ## Limits
 

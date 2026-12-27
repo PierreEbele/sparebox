@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PierreEbele/sparebox/internal/hub"
 	"github.com/PierreEbele/sparebox/internal/proto"
@@ -182,5 +183,43 @@ func TestBadSettingsStopEverything(t *testing.T) {
 	q.Dir, q.Command = project(t), "true"
 	if _, err := Submit(s, q); err == nil || !strings.Contains(err.Error(), "minutes") || len(s.Jobs()) != 0 {
 		t.Error(err)
+	}
+}
+
+// A machine that restarts is not gone.
+func TestJustLeft(t *testing.T) {
+	s := store(t, "retry=on")
+	beat := machine(t, s, "pc", false)
+	d := project(t)
+	leave := func(word string, ago time.Duration) {
+		then := time.Now().Add(-ago)
+		os.Chtimes(beat, then, then)
+		s.Gate("pc", word, nil, nil)
+	}
+	try := func() error {
+		q := Request{Attached: true}
+		q.Dir, q.Command = d, "true"
+		_, err := Submit(s, q)
+		return err
+	}
+	if leave("rest", 3*time.Second); try() != nil {
+		t.Error("it may come back in a moment")
+	}
+	j := s.Jobs()[0]
+	if w := Waiting(s, j); !strings.Contains(w, "just stopped") {
+		t.Error(w)
+	}
+	if s.Sweep(); s.Jobs()[0].Status != proto.Queued {
+		t.Error("gave up too early")
+	}
+	if leave("rest", 40*time.Second); !errors.Is(try(), ErrNobody) {
+		t.Error("it did not come back")
+	}
+	s.Sweep()
+	if j, _ = s.Get(j.ID); j.Status != proto.Finished || j.Code != proto.CodeUnavailable {
+		t.Error("still waiting, with retry too:", j.Status, j.Code)
+	}
+	if leave("bye", 3*time.Second); !errors.Is(try(), ErrNobody) {
+		t.Error("its owner turned it off: nothing to wait for")
 	}
 }

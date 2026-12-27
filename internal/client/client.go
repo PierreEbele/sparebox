@@ -183,7 +183,7 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	}
 
 	j.Status, j.Created = proto.Queued, time.Now()
-	j.GiveUp = (q.Attached || q.GiveUp) && !q.Queue && !j.Retry
+	j.GiveUp = (q.Attached || q.GiveUp) && !q.Queue
 	if q.Attached {
 		j.PID, j.PIDStart = os.Getpid(), hub.ProcStart(os.Getpid())
 	}
@@ -300,6 +300,8 @@ func Waiting(s *hub.Store, j *proto.Job) string {
 		case j.Machine != "" && j.Machine != m.Name:
 		case m.CanEver(j) != "" && !m.Seen.IsZero():
 			why = append(why, m.Name+" "+m.CanEver(j))
+		case m.JustLeft():
+			why = append(why, m.Name+" has just stopped, and may come back")
 		case !m.Alive():
 			why = append(why, m.Name+" is "+m.Status())
 		case m.Beat.Paused != "":
@@ -329,7 +331,7 @@ func possible(s *hub.Store, j *proto.Job, queue bool) error {
 		}
 		switch r := m.CanEver(j); {
 		case !m.Alive() && (m.Seen.IsZero() || r == ""):
-			if queue || r == "" && m.Wakeable() {
+			if queue || r == "" && (m.Wakeable() || m.JustLeft()) {
 				return nil
 			}
 			why = append(why, m.Name+" is "+m.Status())

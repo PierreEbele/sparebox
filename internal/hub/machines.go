@@ -29,6 +29,10 @@ type Machine struct {
 
 func (m *Machine) Alive() bool { return !m.Left && time.Since(m.Seen) < aliveFor }
 
+// JustLeft tells that its service stopped a moment ago, but not because the owner turned it off: it is
+// often restarting.
+func (m *Machine) JustLeft() bool { return m.Left && !m.Off && time.Since(m.Seen) < giveUp }
+
 func (s *Store) mpath(name, f string) string { return filepath.Join(s.Dir, "machines", name, f) }
 
 func (s *Store) Machine(name string) (*Machine, error) {
