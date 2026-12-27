@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -43,7 +44,8 @@ type running struct {
 }
 
 type Worker struct {
-	c       *Config
+	cfg     atomic.Pointer[Config]
+	read    time.Time // when the settings were last changed
 	e       *engine.Engine
 	version string
 	mu      sync.Mutex
@@ -89,7 +91,8 @@ func Run(ctx context.Context, version string) error {
 		}
 		SetFlag("pulled", true)
 	}
-	w := &Worker{c: c, e: e, version: version, jobs: map[string]*running{}}
+	w := &Worker{e: e, version: version, jobs: map[string]*running{}}
+	w.cfg.Store(c)
 	defer os.Remove(file("status.json"))
 	w.pruneImages(ctx)
 	go w.guardDisk(ctx)
@@ -114,7 +117,7 @@ func Run(ctx context.Context, version string) error {
 	w.mu.Unlock()
 	w.wg.Wait()
 	bye, enough := context.WithTimeout(context.Background(), 5*time.Second)
-	w.c.ask(bye, "bye", nil, nil)
+	w.conf().ask(bye, "bye", nil, nil)
 	enough()
 	clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stop()
@@ -124,7 +127,7 @@ func Run(ctx context.Context, version string) error {
 func (w *Worker) serve(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	x := w.c.ssh(ctx, "serve")
+	x := w.conf().ssh(ctx, "serve")
 	in, err := x.StdinPipe()
 	if err != nil {
 		return err
@@ -194,12 +197,33 @@ func (w *Worker) serve(ctx context.Context) error {
 	}
 }
 
+func (w *Worker) conf() *Config { return w.cfg.Load() }
+
+// reload applies new settings without touching the jobs already running.
+func (w *Worker) reload() {
+	i, err := os.Stat(file("config.json"))
+	if err != nil || i.ModTime().Equal(w.read) {
+		return
+	}
+	w.read = i.ModTime()
+	c, err := Load()
+	if err != nil {
+		log.Printf("settings ignored: %v", err)
+		return
+	}
+	old := w.conf()
+	if c.Instance == old.Instance && c.Engine == old.Engine && c.Hub == old.Hub {
+		w.cfg.Store(c)
+	}
+}
+
 func (w *Worker) beat() proto.Beat {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	b := proto.Beat{CPUs: w.c.CPUs, MemoryMB: w.c.MemoryMB, FreeMB: max(meminfo("MemAvailable")-512, 0), MaxMinutes: w.c.MaxMinutes,
-		GPU: w.c.GPU, Tools: w.c.Tools, Version: w.version, Arch: runtime.GOARCH}
-	for n := range w.c.Images {
+	w.reload()
+	b := proto.Beat{CPUs: w.conf().CPUs, MemoryMB: w.conf().MemoryMB, FreeMB: max(meminfo("MemAvailable")-512, 0), MaxMinutes: w.conf().MaxMinutes,
+		GPU: w.conf().GPU, Tools: w.conf().Tools, Version: w.version, Arch: runtime.GOARCH}
+	for n := range w.conf().Images {
 		b.Images = append(b.Images, n)
 	}
 	slices.Sort(b.Images)
@@ -208,11 +232,11 @@ func (w *Worker) beat() proto.Beat {
 		b.Jobs = append(b.Jobs, ref)
 		cg = append(cg, r.cgroup)
 	}
-	over := w.load.over(cg, w.c.BusyAt)
+	over := w.load.over(cg, w.conf().BusyAt)
 	switch {
 	case Flag("paused"):
 		b.Paused = "paused by its owner"
-	case freeGB(w.e.Root) < float64(w.c.MinFreeGB)+1:
+	case freeGB(w.e.Root) < float64(w.conf().MinFreeGB)+1:
 		b.Paused = "disk almost full"
 	case over:
 		b.Paused = "busy with other work"
@@ -240,7 +264,7 @@ func (w *Worker) take(parent context.Context, ref string) {
 	ask, stop := context.WithTimeout(parent, 15*time.Second)
 	defer stop()
 	var out bytes.Buffer
-	if err := w.c.ask(ask, "job "+ref, nil, &out); err != nil {
+	if err := w.conf().ask(ask, "job "+ref, nil, &out); err != nil {
 		log.Printf("job %s: %v", ref, err)
 		return
 	}
@@ -261,7 +285,7 @@ func (w *Worker) take(parent context.Context, ref string) {
 	w.mu.Unlock()
 	if err != nil {
 		cancel(nil)
-		w.c.ask(ask, fmt.Sprintf("done %s %d", ref, proto.CodeUnavailable), strings.NewReader(err.Error()), nil)
+		w.conf().ask(ask, fmt.Sprintf("done %s %d", ref, proto.CodeUnavailable), strings.NewReader(err.Error()), nil)
 		return
 	}
 	w.wg.Add(1)
@@ -277,7 +301,7 @@ func (w *Worker) take(parent context.Context, ref string) {
 }
 
 func (w *Worker) accept(j *proto.Job) error {
-	cpus, mem := w.c.CPUs, w.c.MemoryMB
+	cpus, mem := w.conf().CPUs, w.conf().MemoryMB
 	for _, r := range w.jobs {
 		cpus -= r.job.CPUs
 		mem -= r.job.MemoryMB
@@ -290,13 +314,13 @@ func (w *Worker) accept(j *proto.Job) error {
 		return errors.New("paused by its owner")
 	case !(j.CPUs >= 0.1) || j.CPUs > cpus+1e-6 || math.IsNaN(j.CPUs) || j.MemoryMB < 64 || j.MemoryMB > mem:
 		return errors.New("not enough room")
-	case j.Minutes < 1 || j.Minutes > w.c.MaxMinutes:
+	case j.Minutes < 1 || j.Minutes > w.conf().MaxMinutes:
 		return errors.New("too long for this machine")
-	case j.GPU && !w.c.GPU:
+	case j.GPU && !w.conf().GPU:
 		return errors.New("this machine does not lend its graphics card")
-	case j.Tools != "" && !w.c.Tools:
+	case j.Tools != "" && !w.conf().Tools:
 		return errors.New("this machine does not install tools")
-	case j.Image != "" && w.c.Images[j.Image] == "":
+	case j.Image != "" && w.conf().Images[j.Image] == "":
 		return errors.New("this machine does not lend that image")
 	}
 	return nil
@@ -325,10 +349,10 @@ func (w *Worker) work(ctx context.Context, r *running) {
 	logCtx, stopLog := context.WithCancel(context.Background())
 	defer stopLog()
 	sent := make(chan struct{})
-	go func() { defer close(sent); sp.send(logCtx, w.c, r.ref) }()
+	go func() { defer close(sent); sp.send(logCtx, w.conf(), r.ref) }()
 
 	log.Printf("job %s started", r.ref)
-	r.box = "sparebox-" + w.c.Instance + "-" + r.ref
+	r.box = "sparebox-" + w.conf().Instance + "-" + r.ref
 	code, err := w.compute(ctx, r, sp, dir)
 	w.e.Remove(r.box)
 	why := ""
@@ -359,8 +383,8 @@ func (w *Worker) work(ctx context.Context, r *running) {
 	case <-time.After(min(patience/2, time.Minute)):
 	}
 	stopLog()
-	if err := w.c.insist(end, func() error {
-		return w.c.ask(end, fmt.Sprintf("done %s %d", r.ref, code), strings.NewReader(why), nil)
+	if err := w.conf().insist(end, func() error {
+		return w.conf().ask(end, fmt.Sprintf("done %s %d", r.ref, code), strings.NewReader(why), nil)
 	}); err != nil {
 		log.Printf("job %s: could not tell the hub: %v", r.ref, err)
 	}
@@ -431,7 +455,7 @@ func (w *Worker) pipeIn(ctx context.Context, r *running) error {
 	pr, pw := io.Pipe()
 	got := make(chan error, 1)
 	go func() {
-		err := w.c.ask(ctx, "input "+r.ref, nil, pw)
+		err := w.conf().ask(ctx, "input "+r.ref, nil, pw)
 		pw.CloseWithError(err)
 		got <- err
 	}()
@@ -450,7 +474,7 @@ func (w *Worker) pipeIn(ctx context.Context, r *running) error {
 func (w *Worker) pipeOut(ctx context.Context, r *running, sp *spool) error {
 	limit, stop := context.WithTimeout(ctx, time.Hour)
 	defer stop()
-	return w.c.insist(limit, func() error {
+	return w.conf().insist(limit, func() error {
 		pr, pw := io.Pipe()
 		made := make(chan error, 1)
 		go func() {
@@ -461,7 +485,7 @@ func (w *Worker) pipeOut(ctx context.Context, r *running, sp *spool) error {
 			pw.CloseWithError(err)
 			made <- err
 		}()
-		err := w.c.ask(limit, "output "+r.ref, pr, nil)
+		err := w.conf().ask(limit, "output "+r.ref, pr, nil)
 		pr.CloseWithError(io.ErrClosedPipe)
 		if e := <-made; errors.Is(e, errRefused) {
 			return e
@@ -492,9 +516,9 @@ func (w *Worker) guardDisk(ctx context.Context) {
 			ref, checked = free, time.Now()
 			continue
 		}
-		low := free < float64(w.c.MinFreeGB)
+		low := free < float64(w.conf().MinFreeGB)
 		// Measuring is slow, so it is done when the disk moved enough to matter, or once a minute.
-		if !low && ref-free < float64(w.c.DiskGB)/10 && time.Since(checked) < time.Minute {
+		if !low && ref-free < float64(w.conf().DiskGB)/10 && time.Since(checked) < time.Minute {
 			continue
 		}
 		ref, checked = free, time.Now()
@@ -514,7 +538,7 @@ func (w *Worker) guardDisk(ctx context.Context) {
 			if err != nil {
 				continue
 			}
-			if mb > w.c.DiskGB<<10 {
+			if mb > w.conf().DiskGB<<10 {
 				r.cancel(errDisk)
 			}
 			if mb > most {
@@ -529,9 +553,9 @@ func (w *Worker) guardDisk(ctx context.Context) {
 }
 
 func (w *Worker) image(ctx context.Context, r *running, sp *spool, dir string) (string, error) {
-	base := w.c.Base
+	base := w.conf().Base
 	if r.job.Image != "" {
-		base = w.c.Images[r.job.Image]
+		base = w.conf().Images[r.job.Image]
 	}
 	id := w.e.ImageID(ctx, base)
 	if id == "" {
@@ -553,7 +577,7 @@ func (w *Worker) image(ctx context.Context, r *running, sp *spool, dir string) (
 	tag := w.toolsTag(rec.Hash(id))
 	if w.e.ImageID(ctx, tag) == "" {
 		sp.say("first use of these tools here: installing them (kept for next time)")
-		mem := min(max(r.job.MemoryMB, 1024), w.c.MemoryMB)
+		mem := min(max(r.job.MemoryMB, 1024), w.conf().MemoryMB)
 		if err := prep.Build(ctx, w.e, rec, base, tag, r.box+"-prep", dir, r.job.CPUs, mem, sp); err != nil {
 			return "", err
 		}
@@ -564,7 +588,7 @@ func (w *Worker) image(ctx context.Context, r *running, sp *spool, dir string) (
 }
 
 func (w *Worker) toolsTag(h string) string {
-	return "localhost/sparebox-tools-" + w.c.Instance + ":" + h
+	return "localhost/sparebox-tools-" + w.conf().Instance + ":" + h
 }
 
 type cached struct {
@@ -600,7 +624,7 @@ func (w *Worker) prune(ctx context.Context, keep string) {
 	}
 	slices.SortFunc(tags, func(a, b string) int { return m[a].Used.Compare(m[b].Used) })
 	for _, t := range tags {
-		if t == keep || time.Since(m[t].Used) < 14*24*time.Hour && total <= w.c.CacheGB<<10 {
+		if t == keep || time.Since(m[t].Used) < 14*24*time.Hour && total <= w.conf().CacheGB<<10 {
 			continue
 		}
 		if w.e.ImageID(ctx, t) == "" || w.e.RemoveImage(ctx, t) == nil { // refused while in use

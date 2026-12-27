@@ -564,6 +564,7 @@ func workerCmd(a []string) error {
 		if len(a) == 0 {
 			return errors.New("usage: sparebox worker set cpus=2 memory=4g disk=40g min-free=20g max-minutes=720 busy=70 gpu=on tools=on image.NAME=IMAGE")
 		}
+		base := c.Base
 		for _, kv := range a {
 			if err := set(c, kv); err != nil {
 				return err
@@ -572,7 +573,10 @@ func workerCmd(a []string) error {
 		if err := c.Save(); err != nil {
 			return err
 		}
-		return worker.Restart()
+		if c.Base != base { // it may have to be downloaded
+			return worker.Restart()
+		}
+		return nil // the service reads the rest by itself
 	case "status":
 		c, err := worker.Load()
 		if err != nil {

@@ -163,7 +163,7 @@ Sur le serveur, `sparebox machine remove NOM` coupe l'accès d'une machine immé
 
 ## Réglages
 
-`sparebox worker set cpus=2 memory=4g` change ce que prête une machine. Le service redémarre, donc faites-le quand aucun calcul ne tourne.
+`sparebox worker set cpus=2 memory=4g` change ce que prête une machine. C'est pris en compte en quelques secondes, pour les calculs suivants. Ceux qui tournent déjà gardent ce qu'ils ont reçu.
 
 | Réglage | Par défaut | |
 |---|---|---|

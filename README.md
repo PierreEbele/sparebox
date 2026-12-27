@@ -163,7 +163,7 @@ On the server, `sparebox machine remove NAME` revokes a machine at once, even a 
 
 ## Settings
 
-`sparebox worker set cpus=2 memory=4g` changes what a machine lends. It restarts the service, so do it when no job is running.
+`sparebox worker set cpus=2 memory=4g` changes what a machine lends. It applies within a few seconds, to the next jobs. Those already running keep what they were given.
 
 | Setting | Default | |
 |---|---|---|
