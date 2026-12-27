@@ -32,6 +32,9 @@ const (
 // PausedByOwner is what a machine says when its owner put it on pause.
 const PausedByOwner = "paused by its owner"
 
+// DiskTooSmall is what it says when no job will ever find enough room.
+const DiskTooSmall = "disk too small for its settings"
+
 // Job is what the hub stores and what a machine receives.
 type Job struct {
 	ID       string   `json:"id"`

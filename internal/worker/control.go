@@ -371,6 +371,12 @@ func Doctor(ctx context.Context, out io.Writer) error {
 			bad++
 		}
 	}
+	if _, long := c.room(diskGB(e.Root), freeGB(e.Root)); long == "" {
+		fmt.Fprintf(out, "  ok     room on the disk: %.0f GB free\n", freeGB(e.Root))
+	} else {
+		fmt.Fprintln(out, "  FAILED room on the disk:", long)
+		bad++
+	}
 	if c.GPU {
 		if engine.HasNvidia() {
 			fmt.Fprintln(out, "  ok     graphics card found (lent only to jobs that ask for it)")

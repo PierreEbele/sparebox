@@ -14,7 +14,7 @@ WORDS = {
         busy="An agent is using your computer", one="{phase} for {time}: do not turn it off.", many="{n} jobs running: do not turn it off.", then="It will pause after that.",
         ready="Your computer is free", ready_d="No agent is using it: you can turn it off.", last="Last job: {when} ago, {how}.",
         paused="Your computer is on pause", paused_d="It takes no job: you can turn it off.",
-        self_d="It will go on by itself. You can turn it off.", looking="Looking for the server", looking_d="No agent is using your computer: you can turn it off.",
+        self_d="It will go on by itself. You can turn it off.", never_d="It takes no job. You can turn it off.", looking="Looking for the server", looking_d="No agent is using your computer: you can turn it off.",
         off="sparebox is off", stopped="sparebox is not running", off_d="Agents cannot use your computer. You can turn it off.",
         cpu="Processor (at most {} % of the computer)", mem="Memory (at most {})", gpu="Graphics card (whole computer)", ago=" · {} ago",
         stop="Stop", sure="Sure?", stop_t="Stop only this job", pause="Pause", pause_t="Finish the current jobs, take no more", resume="Resume",
@@ -22,12 +22,12 @@ WORDS = {
         cores="Cores", memory="Memory", card="NVIDIA card, for jobs that ask for it", nocard="No usable NVIDIA card", save="Save", of="{} of {}",
         good="done", bad="failed ({})", late="too long", disk="too much disk", halted="stopped", lost="not finished", gb="GB", mb="MB", h="h", d="days", dot=".",
         starting="Starting", computing="Computing", **{"installing tools": "Installing tools", "receiving files": "Receiving files", "sending results": "Sending results",
-        "busy with other work": "You are using a lot of processor.", "disk almost full": "The disk is almost full."}),
+        "busy with other work": "You are using a lot of processor.", "disk almost full": "The disk is almost full.", "disk too small for its settings": "The disk is too small for the min-free setting."}),
     "fr": dict(
         busy="Un agent utilise ton PC", one="{phase} depuis {time} : ne l'éteins pas.", many="{n} calculs en cours : ne l'éteins pas.", then="La pause viendra après.",
         ready="Ton PC est libre", ready_d="Aucun agent ne l'utilise : tu peux l'éteindre.", last="Dernier calcul : il y a {when}, {how}.",
         paused="Ton PC est en pause", paused_d="Il ne prend aucun calcul : tu peux l'éteindre.",
-        self_d="Ça reprendra tout seul. Tu peux l'éteindre.", looking="Recherche du serveur", looking_d="Aucun agent n'utilise ton PC : tu peux l'éteindre.",
+        self_d="Ça reprendra tout seul. Tu peux l'éteindre.", never_d="Il ne prend aucun calcul. Tu peux l'éteindre.", looking="Recherche du serveur", looking_d="Aucun agent n'utilise ton PC : tu peux l'éteindre.",
         off="sparebox est coupé", stopped="sparebox est arrêté", off_d="Les agents ne peuvent pas utiliser ton PC. Tu peux l'éteindre.",
         cpu="Processeur ({} % du PC au maximum)", mem="Mémoire ({} au maximum)", gpu="Carte graphique (tout le PC)", ago=" · il y a {}",
         stop="Arrêter", sure="Sûr ?", stop_t="Arrêter seulement ce calcul", pause="Pause", pause_t="Finir les calculs en cours, ne plus en prendre", resume="Reprendre",
@@ -35,7 +35,7 @@ WORDS = {
         cores="Cœurs", memory="Mémoire", card="Carte NVIDIA, pour les calculs qui la demandent", nocard="Aucune carte NVIDIA utilisable", save="Enregistrer", of="{} sur {}",
         good="réussi", bad="échec ({})", late="trop long", disk="trop de disque", halted="arrêté", lost="pas terminé", gb="Go", mb="Mo", h="h", d="jours", dot=",",
         starting="Démarrage", computing="Calcul", **{"installing tools": "Installation des outils", "receiving files": "Réception des fichiers", "sending results": "Envoi des résultats",
-        "busy with other work": "Tu utilises beaucoup le processeur.", "disk almost full": "Le disque est presque plein."}),
+        "busy with other work": "Tu utilises beaucoup le processeur.", "disk almost full": "Le disque est presque plein.", "disk too small for its settings": "Le disque est trop petit pour le réglage min-free."}),
 }
 T = WORDS["en"]
 
@@ -376,7 +376,7 @@ class Window(QWidget):
         if kind in ("off", "stopped"):
             return T[kind], T["off_d"]
         if kind == "paused":
-            return T["paused"], T["paused_d"] if s["by_owner"] else "%s %s" % (T.get(s["paused"], s["paused"]), T["self_d"])
+            return T["paused"], T["paused_d"] if s["by_owner"] else "%s %s" % (T.get(s["paused"], s["paused"]), T["never_d" if "too small" in s["paused"] else "self_d"])
         d = T[kind + "_d"]
         if kind == "ready" and s["recent"]:
             j = s["recent"][0]

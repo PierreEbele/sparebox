@@ -208,14 +208,16 @@ Sans PySide6, ou avec `sparebox window --browser`, c'est une page locale dans vo
 | Réglage | Par défaut | |
 |---|---|---|
 | `cpus`, `memory` | la moitié, un tiers | Maximum pour tous les calculs réunis |
-| `disk` | 40g | Maximum qu'un calcul peut écrire |
-| `min-free` | 20g | Les calculs s'arrêtent s'il reste moins de place |
+| `disk` | 40g* | Maximum qu'un calcul peut écrire |
+| `min-free` | 20g* | Les calculs s'arrêtent s'il reste moins de place |
 | `max-minutes` | 720 | Durée maximale |
 | `busy` | 70 | Aucun nouveau calcul tant que vous utilisez plus que cette part du processeur |
 | `gpu` | off | Prêter la carte NVIDIA |
 | `tools` | on | Autoriser les projets à installer des outils |
-| `cache` | 20g | Place pour les images avec outils |
+| `cache` | 20g* | Place pour les images avec outils |
 | `image.NOM` | | Prêter une image à vous |
+
+\* Moins sur un petit disque : 40 %, 15 % et 20 % de sa taille. Un disque de 20 Go reçoit 8g, 3g et 4g. Quand la place manque pour un calcul, `worker check` et `worker status` le disent.
 
 Les calculs tournent toujours en priorité basse : vos programmes passent d'abord.
 

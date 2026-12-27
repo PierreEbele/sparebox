@@ -596,6 +596,7 @@ func workerCmd(a []string) error {
 		if err := f.Parse(a); err != nil {
 			return err
 		}
+		c.FitDisk(ctx)
 		for _, kv := range f.Args() {
 			if err := set(&c, kv); err != nil {
 				return err
@@ -613,7 +614,7 @@ func workerCmd(a []string) error {
 			return err
 		}
 		k := strings.Fields(pub)
-		fmt.Printf("\nReady, with %s: %g cores and %.1f GB of memory at most.\nNow run this on the server:\n\n  sparebox machine add %s \"%s %s\"\n\n", l.Engine, l.CPUs, float64(l.MemoryMB)/1024, l.Name, k[0], k[1])
+		fmt.Printf("\nReady, with %s: %g cores and %.1f GB of memory at most. On the disk: %d GB for each job, %d GB for tools, and %d GB always left free.\nNow run this on the server:\n\n  sparebox machine add %s \"%s %s\"\n\n", l.Engine, l.CPUs, float64(l.MemoryMB)/1024, l.DiskGB, l.CacheGB, l.MinFreeGB, l.Name, k[0], k[1])
 		if l.Engine == "docker" {
 			fmt.Println("Docker works as administrator on this machine. Podman without administrator rights is safer.")
 		}
@@ -680,6 +681,9 @@ func workerCmd(a []string) error {
 		}
 		fmt.Printf("lends %g cores, %.1f GB of memory, %d GB of disk per job, with %s\n", c.CPUs, float64(c.MemoryMB)/1024, c.DiskGB, c.Engine)
 		if st != nil {
+			if st.Disk != "" {
+				fmt.Println("no room for a job:", st.Disk)
+			}
 			for _, j := range st.Jobs {
 				fmt.Printf("  %s  %s, %s: %s\n", j.ID, j.Phase, time.Since(time.Unix(j.Since, 0)).Round(time.Second), j.Command)
 			}

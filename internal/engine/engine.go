@@ -78,6 +78,15 @@ func New(ctx context.Context, kind, instance, exe, dir string) (*Engine, error) 
 	return e, nil
 }
 
+// Root is where an engine stores its data.
+func Root(ctx context.Context, kind string) (string, error) {
+	f := map[string]string{"podman": "{{.Store.GraphRoot}}", "docker": "{{.DockerRootDir}}"}[kind]
+	if f == "" {
+		return "", errors.New("unknown engine")
+	}
+	return (&Engine{Kind: kind}).out(ctx, "info", "--format", f)
+}
+
 // Detect prefers podman, which needs no administrator rights.
 func Detect() string {
 	for _, k := range []string{"podman", "docker"} {

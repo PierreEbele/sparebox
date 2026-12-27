@@ -2,9 +2,11 @@
 package worker
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 
+	"github.com/PierreEbele/sparebox/internal/engine"
 	"github.com/PierreEbele/sparebox/internal/proto"
 )
 
@@ -97,11 +100,47 @@ func (c *Config) check() error {
 	return nil
 }
 
-// Defaults lend half of the cores and a third of the memory.
+// Defaults lend half of the cores and a third of the memory. The disk is the one of this account.
 func Defaults() Config {
-	return Config{Port: 22, Base: "docker.io/library/debian:trixie-slim", CPUs: max(float64(runtime.NumCPU())/2, 0.5),
-		MemoryMB: max(TotalMB()/3, 256), DiskGB: 40, MinFreeGB: 20, MaxMinutes: proto.MaxMinutes, BusyAt: 70, Tools: true,
-		CacheGB: 20, Images: map[string]string{}}
+	home, _ := os.UserHomeDir()
+	c := Config{Port: 22, Base: "docker.io/library/debian:trixie-slim", CPUs: max(float64(runtime.NumCPU())/2, 0.5),
+		MemoryMB: max(TotalMB()/3, 256), MaxMinutes: proto.MaxMinutes, BusyAt: 70, Tools: true,
+		Images: map[string]string{}}
+	c.fitDisk(diskGB(home))
+	return c
+}
+
+// fitDisk chooses limits that leave room for the owner, and still let a small disk be useful.
+func (c *Config) fitDisk(total float64) {
+	part := func(share, most float64) int64 { return int64(min(max(math.Round(total*share), 1), most)) }
+	c.MinFreeGB, c.DiskGB, c.CacheGB = part(0.15, 20), part(0.4, 40), part(0.2, 20)
+}
+
+// FitDisk does it for the disk where the engine keeps its data, which may be another one.
+func (c *Config) FitDisk(ctx context.Context) {
+	if c.Engine == "" {
+		c.Engine = engine.Detect()
+	}
+	if r, err := engine.Root(ctx, c.Engine); err == nil && diskGB(r) > 0 {
+		c.fitDisk(diskGB(r))
+	}
+}
+
+const diskFull = "disk almost full"
+
+// room tells why no job can be taken for lack of disk: in a few words, then with what to do.
+func (c *Config) room(total, free float64) (short, long string) {
+	need := float64(c.MinFreeGB) + 1
+	switch {
+	case total < need:
+		fit := *c
+		fit.fitDisk(total)
+		return proto.DiskTooSmall, fmt.Sprintf("this disk holds %.0f GB in all, and a job needs %.0f GB free (min-free=%dg, plus 1). It will never take a job. Try: sparebox worker set min-free=%dg disk=%dg cache=%dg",
+			total, need, c.MinFreeGB, fit.MinFreeGB, fit.DiskGB, fit.CacheGB)
+	case free < need:
+		return diskFull, fmt.Sprintf("%.1f GB free, and a job needs %.0f GB (min-free=%dg, plus 1). It takes no job until there is more room, or a lower min-free", free, need, c.MinFreeGB)
+	}
+	return "", ""
 }
 
 func meminfo(key string) int64 {
@@ -116,6 +155,14 @@ func meminfo(key string) int64 {
 }
 
 func TotalMB() int64 { return meminfo("MemTotal") }
+
+func diskGB(p string) float64 {
+	var s syscall.Statfs_t
+	if syscall.Statfs(p, &s) != nil {
+		return 0
+	}
+	return float64(s.Blocks) * float64(s.Bsize) / (1 << 30)
+}
 
 func freeGB(p string) float64 {
 	var s syscall.Statfs_t
@@ -143,6 +190,7 @@ type Status struct {
 	PID       int       `json:"pid"`
 	Connected bool      `json:"connected"`
 	Paused    string    `json:"paused"`
+	Disk      string    `json:"disk,omitempty"` // why there is no room for a job
 	Jobs      []Current `json:"jobs"`
 }
 type Current struct {

@@ -53,6 +53,7 @@ type Worker struct {
 	jobs    map[string]*running
 	link    bool
 	paused  string
+	disk    string
 	load    load
 	prep    sync.Mutex
 	wg      sync.WaitGroup
@@ -239,11 +240,13 @@ func (w *Worker) beat() proto.Beat {
 		cg = append(cg, r.cgroup)
 	}
 	over := w.load.over(cg, w.conf().BusyAt)
+	short, long := w.conf().room(diskGB(w.e.Root), freeGB(w.e.Root))
+	w.disk = long
 	switch {
 	case Flag("paused"):
 		b.Paused = proto.PausedByOwner
-	case freeGB(w.e.Root) < float64(w.conf().MinFreeGB)+1:
-		b.Paused = "disk almost full"
+	case short != "":
+		b.Paused = short
 	case over:
 		b.Paused = "busy with other work"
 	}
@@ -254,7 +257,7 @@ func (w *Worker) beat() proto.Beat {
 func (w *Worker) publish() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := Status{PID: os.Getpid(), Connected: w.link, Paused: w.paused, Jobs: []Current{}}
+	s := Status{PID: os.Getpid(), Connected: w.link, Paused: w.paused, Disk: w.disk, Jobs: []Current{}}
 	for _, r := range w.jobs {
 		s.Jobs = append(s.Jobs, Current{ID: r.job.ID, Command: proto.Clean(r.job.Command, 200), Phase: r.phase, Since: r.since.Unix(), GPU: r.job.GPU,
 			Ref: r.ref, Cgroup: r.cgroup, CPUs: r.job.CPUs, MemoryMB: r.job.MemoryMB})

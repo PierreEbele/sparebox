@@ -549,3 +549,24 @@ func TestSleepingMachine(t *testing.T) {
 		t.Error("the wake command was shown:", o)
 	}
 }
+
+func TestDiskTooSmall(t *testing.T) {
+	m := lend(t, "tiny", "podman")
+	hub(t, "mkdir -p tiny")
+	m.do("set", "min-free=900000g")
+	m.until("disk", func() bool {
+		o, _ := hub(t, "sparebox status")
+		return strings.Contains(o, "disk too small for its settings")
+	})
+	want(t, run+"-d tiny -- true", 75, "tiny has a disk too small for its settings")
+	if o := m.do("status"); !strings.Contains(o, "It will never take a job. Try: sparebox worker set min-free=") {
+		t.Error(o)
+	}
+	c := exec.Command(bin, "worker", "check")
+	c.Env = append(os.Environ(), "SPAREBOX_HOME="+m.home)
+	if o, err := c.CombinedOutput(); err == nil || !strings.Contains(string(o), "FAILED room on the disk") {
+		t.Errorf("%v\n%s", err, o)
+	}
+	m.do("set", "min-free=2g")
+	want(t, "until sparebox status | grep -q 'tiny *ready'; do sleep 1; done; "+run+"-d tiny -- true", 0)
+}

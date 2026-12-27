@@ -208,14 +208,16 @@ Without PySide6, or with `sparebox window --browser`, it is a local page in your
 | Setting | Default | |
 |---|---|---|
 | `cpus`, `memory` | half, a third | Most that all jobs can use together |
-| `disk` | 40g | Most that one job can write |
-| `min-free` | 20g | Jobs stop when the disk has less left |
+| `disk` | 40g* | Most that one job can write |
+| `min-free` | 20g* | Jobs stop when the disk has less left |
 | `max-minutes` | 720 | Longest job |
 | `busy` | 70 | Takes no new job while you use more than this share of the processor |
 | `gpu` | off | Lend the NVIDIA card |
 | `tools` | on | Allow projects to install tools |
-| `cache` | 20g | Space for images with tools |
+| `cache` | 20g* | Space for images with tools |
 | `image.NAME` | | Lend an image you made |
+
+\* Less on a small disk: 40 %, 15 % and 20 % of its size. A 20 GB disk gets 8g, 3g and 4g. When there is no room for a job, `worker check` and `worker status` say so.
 
 Jobs always run at low priority: your own programs go first.
 

@@ -212,6 +212,8 @@ func (m *Machine) CanEver(j *proto.Job) string {
 		return "another machine was asked for"
 	case m.ThirdParty && !j.ThirdParty:
 		return "belongs to a third party, which this job does not allow"
+	case b.Paused == proto.DiskTooSmall:
+		return "has a disk too small for its settings"
 	case j.CPUs > b.CPUs:
 		return fmt.Sprintf("lends %g cores", b.CPUs)
 	case j.MemoryMB > b.MemoryMB:
