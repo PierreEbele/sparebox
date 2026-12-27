@@ -118,6 +118,21 @@ npm: typescript
 
 Le premier calcul les installe, et l'image est gardée pour les suivants. Elle est supprimée après deux semaines sans usage. Vous pouvez aussi prêter une image à vous : `sparebox worker set image.video=localhost/mes-outils-video`, puis `sparebox run --image video`.
 
+### Réglages par défaut
+
+Si vos agents ont toujours besoin des mêmes options, choisissez-les une fois, sur le serveur :
+
+```bash
+sparebox defaults image=video cpus=4 memory=6g retry=on     # aussi : minutes=60, third-party=on
+sparebox defaults                                           # les afficher
+sparebox defaults image=                                    # en enlever un
+```
+
+- Ils valent pour `sparebox run` et pour le serveur MCP. Une option donnée sur la ligne gagne : `-c 1`, `--retry=false`, `--image none`.
+- L'image est laissée de côté quand le projet a un `sparebox.tools`, ou avec `--tools` : le projet apporte ses propres outils.
+- `sparebox skill` et le serveur MCP disent aux agents ce que vous avez choisi.
+- Ils sont dans un fichier privé, `~/.sparebox/hub/defaults.json`. Un projet ne peut pas les changer, mais un agent qui utilise le même compte le peut.
+
 ### Plusieurs machines à la fois
 
 `--split N` fait N morceaux, et `--each MOTIF` un morceau par fichier. Ils sont répartis sur les machines qui ont de la place. Les morceaux ne peuvent pas se parler : il faudrait ouvrir un réseau entre vos machines. Quand une étape a besoin de tous les résultats, lancez-la ensuite, puisqu'ils sont tous revenus sur le serveur.
@@ -168,7 +183,12 @@ Une machine louée est un vrai renfort, mais vos fichiers sont copiés sur l'ord
 sparebox machine add --third-party vm "ssh-ed25519 AAAA..."    # ou plus tard : sparebox machine third-party vm on
 ```
 
-Seuls les calculs que vous autorisez y vont : avec `sparebox run --third-party`, ou pour tout un projet avec un fichier vide nommé `sparebox.third-party` à sa racine. Regardez si ce fichier existe avant de lancer un projet fait par quelqu'un d'autre.
+Seuls les calculs que vous autorisez y vont : avec `sparebox run --third-party`, ou pour tout un projet avec un fichier vide nommé `sparebox.third-party` à sa racine. Regardez si ce fichier existe avant de lancer un projet fait par quelqu'un d'autre. `sparebox defaults third-party=on` les autorise pour tous les projets.
+
+Pour garder un projet sur vos propres machines quels que soient les autres réglages, mettez un fichier vide nommé `sparebox.private` à sa racine, ou utilisez `sparebox run --private`. Le choix le plus privé gagne toujours :
+
+- le fichier couvre aussi les dossiers qu'il contient, quand un seul d'entre eux est envoyé ;
+- un dossier plus grand avec un projet privé quelque part dedans reste aussi chez vous, sauf si ce projet est exclu par `.gitignore` ou `.spareboxignore`.
 
 ### Astuces entre agents
 

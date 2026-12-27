@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
@@ -46,6 +47,8 @@ On the server (the hub):
   sparebox machine order NAME...        first choice first
   sparebox machine wake NAME -- COMMAND how to wake it when a job waits (or: off)
   sparebox machine third-party NAME on  only for jobs that allow it (or: off)
+  sparebox defaults [NAME=VALUE...]     image, cpus, memory, minutes, third-party and retry
+                                        of the jobs that do not say otherwise
   sparebox mcp                          tools for agents, over standard input and output
   sparebox skill                        print instructions for agents
 
@@ -97,7 +100,11 @@ func dispatch(a []string) (int, error) {
 		fmt.Println("sparebox", version)
 		return 0, nil
 	case "skill":
-		fmt.Print(skill)
+		d, err := hub.LoadDefaults()
+		if err != nil {
+			return 1, err
+		}
+		fmt.Print(skillFor(d))
 		return 0, nil
 	case "worker":
 		return 0, workerCmd(a)
@@ -204,6 +211,8 @@ func dispatch(a []string) (int, error) {
 		return 0, s.AddNote(strings.Join(a, " "), filepath.Base(wd))
 	case "machine":
 		return 0, machineCmd(s, a)
+	case "defaults":
+		return 0, defaultsCmd(s, a)
 	case "mcp":
 		return 0, mcp.Serve(s, version, os.Stdin, os.Stdout)
 	}
@@ -215,28 +224,59 @@ type list []string
 func (l *list) String() string     { return strings.Join(*l, ", ") }
 func (l *list) Set(v string) error { *l = append(*l, v); return nil }
 
+func defaultsCmd(s *hub.Store, a []string) error {
+	d, err := hub.LoadDefaults()
+	if err != nil {
+		return err
+	}
+	for _, kv := range a {
+		if err := d.Set(kv); err != nil {
+			return err // nothing was changed
+		}
+	}
+	if len(a) > 0 {
+		if err := d.Save(); err != nil {
+			return err
+		}
+	}
+	if l := d.Lines(); len(l) > 0 {
+		fmt.Println(strings.Join(l, "\n"))
+	} else {
+		fmt.Println("No default setting. For example: sparebox defaults image=NAME cpus=4 memory=6g")
+	}
+	if d.Image != "" && !slices.ContainsFunc(s.Machines(), func(m *hub.Machine) bool { return slices.Contains(m.Beat.Images, d.Image) }) {
+		say("no machine lends the image %s yet: jobs would end with code %d", d.Image, proto.CodeUnavailable)
+	}
+	return nil
+}
+
 func run(s *hub.Store, a []string) (int, error) {
+	d, err := hub.LoadDefaults()
+	if err != nil {
+		return 1, err
+	}
 	f := flag.NewFlagSet("run", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	var q client.Request
 	var results, exclude list
 	var mem, tools string
-	var detach bool
+	var detach, retry, third bool
 	f.StringVar(&q.Dir, "d", ".", "folder to send")
 	f.Var(&results, "r", "result to bring back, inside the folder (repeat for more)")
 	f.Var(&exclude, "x", "pattern to leave out (repeat for more)")
-	f.IntVar(&q.Minutes, "t", 120, "time limit in minutes, up to 720")
-	f.Float64Var(&q.CPUs, "c", 2, "processor cores")
-	f.StringVar(&mem, "m", "4g", "memory, such as 512m or 8g")
+	f.IntVar(&q.Minutes, "t", cmp.Or(d.Minutes, 120), "time limit in minutes, up to 720")
+	f.Float64Var(&q.CPUs, "c", cmp.Or(d.CPUs, 2), "processor cores")
+	f.StringVar(&mem, "m", hub.Memory(cmp.Or(d.MemoryMB, 4096)), "memory, such as 512m or 8g")
 	f.BoolVar(&q.GPU, "gpu", false, "use the NVIDIA card")
 	f.StringVar(&q.Machine, "on", "", "run on this machine only")
-	f.StringVar(&q.Image, "image", "", "start from an image the machine offers")
+	f.StringVar(&q.Image, "image", "", "start from an image the machine offers"+map[bool]string{true: " (default: " + d.Image + ", unless the project has a list of tools; \"none\" for the plain system)"}[d.Image != ""])
 	f.StringVar(&tools, "tools", "", "list of tools (default: sparebox.tools in the folder; \"none\" to ignore it)")
 	f.BoolVar(&q.Urgent, "urgent", false, "go first in the queue")
-	f.BoolVar(&q.Retry, "retry", false, "start again elsewhere if the machine is lost")
+	f.BoolVar(&retry, "retry", d.Retry, "start again elsewhere if the machine is lost")
 	f.IntVar(&q.Split, "split", 1, "cut into this many parts, see SPAREBOX_PART and SPAREBOX_PARTS")
 	f.StringVar(&q.Each, "each", "", "one part per file matching this pattern, see SPAREBOX_ITEM")
-	f.BoolVar(&q.ThirdParty, "third-party", false, "allow machines that belong to someone else (or put a file named "+client.ThirdPartyFile+" in the folder)")
+	f.BoolVar(&q.Private, "private", false, "never use a machine that belongs to someone else, whatever the other settings say (or put a file named "+client.PrivateFile+" in the folder)")
+	f.BoolVar(&third, "third-party", d.ThirdParty, "allow machines that belong to someone else (or put a file named "+client.ThirdPartyFile+" in the folder)")
 	f.BoolVar(&detach, "detach", false, "do not wait: print the number of the job")
 	f.BoolVar(&q.Queue, "queue", false, "wait even if every machine is off")
 	help := func(w io.Writer) {
@@ -256,10 +296,23 @@ func run(s *hub.Store, a []string) (int, error) {
 		help(os.Stderr)
 		return 2, nil
 	}
+	given := map[string]bool{}
+	f.Visit(func(x *flag.Flag) { given[x.Name] = true })
+	if given["retry"] {
+		q.AskRetry = &retry
+	}
+	if given["third-party"] {
+		q.AskThird = &third
+	}
+	if given["image"] && q.Image == "" {
+		q.Image = hub.NoImage
+	}
 	q.Command = shell(f.Args())
-	var err error
-	if q.MemoryMB, err = size(mem); err != nil {
+	if q.MemoryMB, err = proto.Size(mem); err != nil {
 		return 2, err
+	}
+	if q.CPUs == 0 || q.MemoryMB == 0 || q.Minutes == 0 {
+		return 2, errors.New("-c, -m and -t cannot be zero")
 	}
 	switch tools {
 	case "":
@@ -408,24 +461,6 @@ func collect(ctx context.Context, s *hub.Store, js []*proto.Job, logs bool) (int
 		say("if you find the cause, leave a tip: sparebox note \"...\"")
 	}
 	return code, nil
-}
-
-func size(v string) (int64, error) {
-	n := strings.TrimRight(strings.ToLower(v), "ib")
-	unit := 1.0
-	switch {
-	case strings.HasSuffix(n, "g"):
-		unit, n = 1024, strings.TrimSuffix(n, "g")
-	case strings.HasSuffix(n, "m"):
-		n = strings.TrimSuffix(n, "m")
-	default:
-		return 0, fmt.Errorf("%q: write a size such as 512m or 4g", v)
-	}
-	x, err := strconv.ParseFloat(n, 64)
-	if err != nil || !(x > 0) || x > 1e6 {
-		return 0, fmt.Errorf("%q: write a size such as 512m or 4g", v)
-	}
-	return int64(x * unit), nil
 }
 
 func status(s *hub.Store) {
@@ -699,7 +734,7 @@ func set(c *worker.Config, kv string) error {
 	num := func(p *int) { *p, err = strconv.Atoi(v) }
 	gb := func(p *int64) {
 		var mb int64
-		if mb, err = size(v); err == nil {
+		if mb, err = proto.Size(v); err == nil {
 			*p = mb >> 10
 		}
 	}
@@ -712,7 +747,7 @@ func set(c *worker.Config, kv string) error {
 	case "cpus":
 		c.CPUs, err = strconv.ParseFloat(v, 64)
 	case "memory":
-		c.MemoryMB, err = size(v)
+		c.MemoryMB, err = proto.Size(v)
 	case "disk":
 		gb(&c.DiskGB)
 	case "min-free":

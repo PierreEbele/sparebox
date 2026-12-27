@@ -2,6 +2,7 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -20,15 +21,21 @@ import (
 	"github.com/PierreEbele/sparebox/internal/proto"
 )
 
+// Request is what someone asks for. The defaults of the hub fill what is left empty: an image, a limit
+// at zero, and the two answers that may be nil.
 type Request struct {
-	proto.Job          // what to run
-	Exclude   []string // more patterns to leave out
-	Split     int      // number of parts
-	Each      string   // one part per file matching this pattern
-	NoTools   bool     // ignore the list of tools of the project
-	Attached  bool     // give up if this process dies
-	Queue     bool     // wait even if no machine is there
-	GiveUp    bool     // do not wait for machines that are all off
+	proto.Job             // what to run
+	Exclude      []string // more patterns to leave out
+	Split        int      // number of parts
+	Each         string   // one part per file matching this pattern
+	NoTools      bool     // ignore the list of tools of the project
+	Attached     bool     // give up if this process dies
+	Queue        bool     // wait even if no machine is there
+	GiveUp       bool     // do not wait for machines that are all off
+	AskRetry     *bool
+	AskThird     *bool // allow machines that belong to someone else
+	Private      bool  // never on such a machine, whatever the rest says
+	toolsInPlace bool
 }
 
 type Sent struct {
@@ -44,13 +51,63 @@ const maxParts = 500
 // ThirdPartyFile, at the root of a project, allows machines that belong to someone else.
 const ThirdPartyFile = "sparebox.third-party"
 
+// PrivateFile keeps a project, and everything inside, on the machines of the user. It wins over all the rest.
+const PrivateFile = "sparebox.private"
+
+// private looks in the folder and above it: a part of a private project is private.
+func private(dir string) bool {
+	for {
+		if _, err := os.Lstat(filepath.Join(dir, PrivateFile)); !errors.Is(err, os.ErrNotExist) {
+			return true // also when nobody can tell
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return false
+		}
+		dir = up
+	}
+}
+
+// settle fills what was not asked with the defaults of the hub. dir is the real path of the folder.
+func (q *Request) settle(d hub.Defaults, dir string) {
+	if q.CPUs == 0 {
+		q.CPUs = cmp.Or(d.CPUs, 2)
+	}
+	if q.MemoryMB == 0 {
+		q.MemoryMB = cmp.Or(d.MemoryMB, 4096)
+	}
+	if q.Minutes == 0 {
+		q.Minutes = cmp.Or(d.Minutes, 120)
+	}
+	if q.Image == "" && !q.NoTools && q.Tools == "" && !q.toolsInPlace {
+		q.Image = d.Image // it has its own tools: not when the project brings a list
+	}
+	if q.Image == hub.NoImage {
+		q.Image = ""
+	}
+	if q.Retry = d.Retry; q.AskRetry != nil {
+		q.Retry = *q.AskRetry
+	}
+	i, err := os.Lstat(filepath.Join(dir, ThirdPartyFile))
+	q.ThirdParty = d.ThirdParty || err == nil && i.Mode().IsRegular()
+	if q.AskThird != nil {
+		q.ThirdParty = *q.AskThird
+	}
+	if q.Private || private(dir) {
+		q.ThirdParty = false
+	}
+}
+
 // ErrNobody means that the work should be done elsewhere.
 var ErrNobody = errors.New("no machine can take this job")
 
 // Submit packs the project and queues the job, or one job per part.
 func Submit(s *hub.Store, q Request) (*Sent, error) {
-	j := q.Job
-	dir, err := filepath.Abs(j.Dir)
+	d, err := hub.LoadDefaults()
+	if err != nil {
+		return nil, err
+	}
+	dir, err := filepath.Abs(q.Dir)
 	if err == nil {
 		dir, err = filepath.EvalSymlinks(dir)
 	}
@@ -64,6 +121,11 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	if dir == "/" || dir == home || strings.HasPrefix(home, dir+"/") {
 		return nil, errors.New("choose the folder of one project, not a whole account")
 	}
+	if _, err := os.Lstat(filepath.Join(dir, prep.File)); err == nil {
+		q.toolsInPlace = true
+	}
+	q.settle(d, dir)
+	j := q.Job
 	j.Dir = dir
 	if strings.TrimSpace(j.Command) == "" || len(j.Command) > 64<<10 {
 		return nil, errors.New("a command is needed, of 64 KB at most")
@@ -88,9 +150,6 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 		return nil, err
 	}
 	j.Tools = r.String()
-	if i, err := os.Lstat(filepath.Join(dir, ThirdPartyFile)); err == nil && i.Mode().IsRegular() {
-		j.ThirdParty = true
-	}
 	if err := possible(s, &j, q.Queue); err != nil {
 		return nil, err
 	}
@@ -159,9 +218,18 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 			}
 			continue
 		}
-		n, left, err := packTo(in, dir, skip, items, x.Item)
+		n, left, inner, err := packTo(in, dir, skip, items, x.Item)
 		if err != nil {
 			return undo(err)
+		}
+		if inner && j.ThirdParty { // a private project somewhere inside this folder
+			j.ThirdParty = false
+			for k := range jobs {
+				jobs[k].ThirdParty = false
+			}
+			if err := possible(s, &j, q.Queue); err != nil {
+				return undo(err)
+			}
 		}
 		sent.Bytes += n
 		if i == 0 {
@@ -184,22 +252,24 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	return sent, nil
 }
 
-func packTo(file, dir string, skip, items []string, item string) (int64, []string, error) {
+func packTo(file, dir string, skip, items []string, item string) (n int64, left []string, inner bool, err error) {
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, false, err
 	}
 	defer f.Close()
-	var left []string
 	w := &guarded{f: f, dir: filepath.Dir(file)}
 	err = pack.Create(w, dir, []string{"."}, func(rel string) bool {
+		if path.Base(rel) == PrivateFile {
+			inner = true
+		}
 		if pack.Match(skip, rel) {
 			left = append(left, rel)
 			return true
 		}
 		return rel != item && slices.Contains(items, rel) // the files of the other parts
 	})
-	return w.n, left, err
+	return w.n, left, inner, err
 }
 
 // guarded stops before the disk of the hub is full.

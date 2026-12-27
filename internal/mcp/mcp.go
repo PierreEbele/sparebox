@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +57,7 @@ var tools = []obj{
 			"machine":      prop("string", "Run on this machine only."),
 			"urgent":       prop("boolean", "Go first in the queue."),
 			"third_party":  prop("boolean", "Allow machines that belong to a third party, such as a rented one. The folder is copied there. Only if the user agreed to it for this project."),
+			"private":      prop("boolean", "Never use a machine that belongs to a third party, whatever the other settings say. The file sparebox.private in the folder does the same."),
 			"retry":        prop("boolean", "Start again elsewhere if the machine is lost."),
 			"split":        prop("integer", "Cut into this many parts spread over the machines. Each reads SPAREBOX_PART and SPAREBOX_PARTS."),
 			"each":         prop("string", "One part per file matching this pattern. Each reads SPAREBOX_ITEM."),
@@ -68,15 +71,53 @@ var tools = []obj{
 		obj{"text": prop("string", "10 to 600 characters."), "project": prop("string", "Name of the project.")}),
 }
 
+// offered is the list of tools, where run tells what the owner of this hub chose.
+func offered() []obj {
+	d, err := hub.LoadDefaults()
+	if err != nil || d == (hub.Defaults{}) { // run itself reports the error
+		return tools
+	}
+	out := slices.Clone(tools)
+	i := slices.IndexFunc(out, func(t obj) bool { return t["name"] == "run" })
+	run := maps.Clone(out[i])
+	schema := maps.Clone(run["inputSchema"].(obj))
+	props := maps.Clone(schema["properties"].(obj))
+	text := run["description"].(string) + " Defaults of this server, used unless you say otherwise: " + strings.Join(d.Lines(), ", ") + "."
+	if d.CPUs != 0 {
+		props["cpus"] = prop("number", fmt.Sprintf("Cores, %g by default.", d.CPUs))
+	}
+	if d.MemoryMB != 0 {
+		props["memory_mb"] = prop("integer", fmt.Sprintf("Memory in MB, %d by default.", d.MemoryMB))
+	}
+	if d.Minutes != 0 {
+		props["minutes"] = prop("integer", fmt.Sprintf("Time limit, %d by default and %d at most.", d.Minutes, proto.MaxMinutes))
+	}
+	if d.Image != "" {
+		text += " The image " + d.Image + " has its own tools. It is left aside when the folder has a file sparebox.tools, or when tools is given."
+		props["image"] = prop("string", "Start from one of the images the machine offers, "+d.Image+" by default. \"none\" for the plain system.")
+	}
+	if d.ThirdParty {
+		text += " The owner allows machines of a third party for every project: the folder may be copied to someone else's computer. For a project that must stay on the user's own machines, set private, or put an empty file named sparebox.private at its root."
+		props["third_party"] = prop("boolean", "Machines of a third party are allowed by default here. false keeps this job away from them, like private.")
+	}
+	if d.Retry {
+		props["retry"] = prop("boolean", "Start again elsewhere if the machine is lost. On by default here: say false if the command must not run twice.")
+	}
+	schema["properties"], run["inputSchema"], run["description"] = props, schema, text
+	out[i] = run
+	return out
+}
+
 type arguments struct {
 	Dir, Command, Tools, Image, Machine, Each, ID, Word, Text, Project string
 	Results, Exclude                                                   []string
 	CPUs                                                               float64
 	MemoryMB                                                           int64 `json:"memory_mb"`
 	Minutes, Split                                                     int
-	GPU, Urgent, Retry                                                 bool
-	ThirdParty                                                         bool `json:"third_party"`
-	WaitSeconds                                                        int  `json:"wait_seconds"`
+	GPU, Urgent, Private                                               bool
+	Retry                                                              *bool
+	ThirdParty                                                         *bool `json:"third_party"`
+	WaitSeconds                                                        int   `json:"wait_seconds"`
 }
 
 func Serve(s *hub.Store, version string, in io.Reader, out io.Writer) error {
@@ -116,7 +157,7 @@ func Serve(s *hub.Store, version string, in io.Reader, out io.Writer) error {
 		case "ping":
 			reply(r.ID, "result", obj{})
 		case "tools/list":
-			reply(r.ID, "result", obj{"tools": tools})
+			reply(r.ID, "result", obj{"tools": offered()})
 		case "tools/call":
 			wg.Add(1)
 			go func() {
@@ -157,20 +198,11 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 		}
 		return b.String(), nil
 	case "run":
-		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each, GiveUp: true}
+		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each, GiveUp: true, AskRetry: a.Retry, AskThird: a.ThirdParty, Private: a.Private}
 		q.Job = proto.Job{Dir: a.Dir, Command: a.Command, Outputs: a.Results, CPUs: a.CPUs, MemoryMB: a.MemoryMB, Minutes: a.Minutes,
-			GPU: a.GPU, Tools: a.Tools, Image: a.Image, Machine: a.Machine, Urgent: a.Urgent, Retry: a.Retry, ThirdParty: a.ThirdParty}
+			GPU: a.GPU, Tools: a.Tools, Image: a.Image, Machine: a.Machine, Urgent: a.Urgent}
 		if !strings.HasPrefix(a.Dir, "/") {
 			return "", errors.New("dir must be an absolute path")
-		}
-		if q.CPUs == 0 {
-			q.CPUs = 2
-		}
-		if q.MemoryMB == 0 {
-			q.MemoryMB = 4096
-		}
-		if q.Minutes == 0 {
-			q.Minutes = 120
 		}
 		sent, err := client.Submit(s, q)
 		if err != nil {

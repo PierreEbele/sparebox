@@ -678,3 +678,47 @@ func TestFrozenWithAnOffer(t *testing.T) {
 		t.Errorf("started %d times", n)
 	}
 }
+
+// What the owner chose for every job, what each job says, and projects that must stay at home.
+func TestDefaults(t *testing.T) {
+	const image = "localhost/sparebox-e2e-kit"
+	c := exec.Command("podman", "build", "-q", "-t", image, "-")
+	c.Stdin = strings.NewReader("FROM docker.io/library/debian:trixie-slim\nRUN echo yes > /kit\n")
+	if o, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, o)
+	}
+	defer sh("podman", "rmi", image)
+	lend(t, "guest", "podman", "image.kit="+image)
+	hub(t, "mkdir -p p/sub; echo x > p/sub/x; sparebox machine third-party guest on")
+	defer hub(t, "rm -f .sparebox/hub/defaults.json")
+
+	want(t, "sparebox run -d p -- true", 75, "third party") // nothing allows it yet
+	want(t, "sparebox defaults image=kit cpus=0.5 memory=256m third-party=on retry=on && stat -c %a .sparebox/hub/defaults.json", 0, "image=kit", "\n600")
+	want(t, "sparebox defaults cpus=1000000; sparebox defaults", 0, "cpus=0.5")
+
+	const look = " -- 'cat /kit; cat /sys/fs/cgroup/memory.max'"
+	want(t, "sparebox run -d p"+look, 0, "yes\n", "268435456")
+	want(t, "sparebox run -d p -m 300m"+look, 0, "yes\n", "314572800")
+	for _, s := range []string{"sparebox run --image none -d p", "sparebox run --tools none -d p", "touch p/sparebox.tools; sparebox run -d p"} {
+		if o, _ := hub(t, s+look); strings.Contains(o, "yes") || !strings.Contains(o, "268435456") {
+			t.Errorf("%s: %s", s, o)
+		}
+	}
+	hub(t, "rm p/sparebox.tools")
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run","arguments":{"dir":"/home/hub/p","command":"cat /kit"%s}}}`
+	want(t, "(echo '"+fmt.Sprintf(call, "")+"'; sleep 10) | sparebox mcp", 0, "yes")
+
+	// The only machine belongs to a third party: a private project goes nowhere.
+	const no = "guest belongs to a third party"
+	want(t, "sparebox run --private --third-party -d p -- true", 75, no)
+	want(t, "sparebox run --third-party=false -d p -- true", 75, no)
+	want(t, "echo '"+fmt.Sprintf(call, `,"private":true,"third_party":true`)+"' | sparebox mcp", 0, no)
+	want(t, "touch p/sparebox.private p/sparebox.third-party; sparebox run --third-party -d p -- true", 75, no)
+	want(t, "sparebox run --third-party -d p/sub -- true", 75, no)
+	want(t, "mkdir q; cp -r p q/; sparebox run --third-party -d q -- true", 75, no)
+	if o, _ := hub(t, "ls .sparebox/hub/jobs"); strings.TrimSpace(o) != "" {
+		t.Error("left in the queue:", o)
+	}
+	lend(t, "home", "podman", "image.kit="+image)
+	want(t, "sparebox run --third-party -d p -- true", 0, "runs on home")
+}

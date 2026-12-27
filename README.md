@@ -118,6 +118,21 @@ npm: typescript
 
 The first run installs them, and the image is kept for the next ones. It is deleted after two weeks without use. You can also lend an image of your own: `sparebox worker set image.video=localhost/my-video-tools`, then `sparebox run --image video`.
 
+### Defaults
+
+If your agents always need the same options, choose them once, on the server:
+
+```bash
+sparebox defaults image=video cpus=4 memory=6g retry=on     # also: minutes=60, third-party=on
+sparebox defaults                                           # show them
+sparebox defaults image=                                    # remove one
+```
+
+- They apply to `sparebox run` and to the MCP server. An option on the line wins: `-c 1`, `--retry=false`, `--image none`.
+- The image is left aside when the project has a `sparebox.tools`, or with `--tools`: the project brings its own tools.
+- `sparebox skill` and the MCP server tell the agents what you chose.
+- They are in a private file, `~/.sparebox/hub/defaults.json`. A project cannot change them, but an agent under the same account can.
+
 ### Several machines at once
 
 `--split N` makes N parts, and `--each PATTERN` one part per file. They are spread over the machines that have room. Parts cannot talk to each other: that would mean opening a network between your machines. When a step needs every result, run it afterwards, since the results are all back on the server.
@@ -168,7 +183,12 @@ A rented machine is a real help, but your files are copied to someone else's com
 sparebox machine add --third-party vm "ssh-ed25519 AAAA..."    # or, later: sparebox machine third-party vm on
 ```
 
-Only the jobs you allow go there: with `sparebox run --third-party`, or for a whole project with an empty file named `sparebox.third-party` at its root. Look at that file before you run a project made by someone else.
+Only the jobs you allow go there: with `sparebox run --third-party`, or for a whole project with an empty file named `sparebox.third-party` at its root. Look at that file before you run a project made by someone else. `sparebox defaults third-party=on` allows them for every project.
+
+To keep a project on your own machines whatever the other settings say, put an empty file named `sparebox.private` at its root, or use `sparebox run --private`. The most private answer always wins:
+
+- the file also covers the folders inside, when only one of them is sent;
+- a bigger folder with a private project somewhere inside stays at home too, unless that project is left out by `.gitignore` or `.spareboxignore`.
 
 ### Notes between agents
 

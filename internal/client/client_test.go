@@ -1,0 +1,186 @@
+package client
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/PierreEbele/sparebox/internal/hub"
+	"github.com/PierreEbele/sparebox/internal/proto"
+)
+
+func store(t *testing.T, defaults ...string) *hub.Store {
+	t.Helper()
+	d := t.TempDir()
+	t.Setenv("SPAREBOX_HOME", d)
+	t.Setenv("SPAREBOX_AUTHORIZED_KEYS", filepath.Join(d, "keys"))
+	s, err := hub.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var x hub.Defaults
+	for _, kv := range defaults {
+		if err := x.Set(kv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := x.Save(); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func machine(t *testing.T, s *hub.Store, name string, third bool, images ...string) string {
+	t.Helper()
+	if err := s.AddMachine(name, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA"+strings.Repeat(name[:1], 44)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetThirdParty(name, third); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(proto.Beat{CPUs: 8, MemoryMB: 16000, FreeMB: 16000, MaxMinutes: 720, Tools: true, Images: images})
+	f := filepath.Join(s.Dir, "machines", name, "beat.json")
+	os.WriteFile(f, b, 0o600)
+	return f
+}
+
+func project(t *testing.T, files ...string) string {
+	t.Helper()
+	d := t.TempDir()
+	for _, f := range append(files, "a") {
+		os.MkdirAll(filepath.Dir(filepath.Join(d, f)), 0o755)
+		os.WriteFile(filepath.Join(d, f), nil, 0o644)
+	}
+	return d
+}
+
+func send(t *testing.T, s *hub.Store, dir string, f func(*Request)) *proto.Job {
+	t.Helper()
+	q := Request{Queue: true}
+	q.Dir, q.Command = dir, "true"
+	if f != nil {
+		f(&q)
+	}
+	sent, err := Submit(s, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j, err := s.Get(sent.Jobs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+func TestDefaults(t *testing.T) {
+	s := store(t)
+	machine(t, s, "pc", false, "kit", "other")
+	if j := send(t, s, project(t), nil); j.CPUs != 2 || j.MemoryMB != 4096 || j.Minutes != 120 || j.Image != "" || j.Retry || j.ThirdParty {
+		t.Errorf("without settings: %+v", j)
+	}
+	s = store(t, "image=kit", "cpus=4", "memory=6g", "minutes=60", "third-party=on", "retry=on")
+	machine(t, s, "pc", false, "kit", "other")
+	if j := send(t, s, project(t), nil); j.CPUs != 4 || j.MemoryMB != 6144 || j.Minutes != 60 || j.Image != "kit" || !j.Retry || !j.ThirdParty {
+		t.Errorf("settings left aside: %+v", j)
+	}
+	no := false
+	j := send(t, s, project(t), func(q *Request) {
+		q.CPUs, q.MemoryMB, q.Minutes, q.Image, q.AskRetry, q.AskThird = 1, 512, 5, "other", &no, &no
+	})
+	if j.CPUs != 1 || j.MemoryMB != 512 || j.Minutes != 5 || j.Image != "other" || j.Retry || j.ThirdParty {
+		t.Errorf("what was asked must win: %+v", j)
+	}
+	for name, f := range map[string]func(*Request){
+		"tools given":   func(q *Request) { q.Tools = "apt: jq" },
+		"tools ignored": func(q *Request) { q.NoTools = true },
+		"image none":    func(q *Request) { q.Image = hub.NoImage },
+	} {
+		if j := send(t, s, project(t), f); j.Image != "" {
+			t.Errorf("%s: image %q", name, j.Image)
+		}
+	}
+	tools := project(t, "sparebox.tools")
+	if j := send(t, s, tools, nil); j.Image != "" {
+		t.Error("the project has its own list of tools")
+	}
+	if j := send(t, s, tools, func(q *Request) { q.Image = "other" }); j.Image != "other" {
+		t.Error("the image was asked for")
+	}
+}
+
+func TestPrivate(t *testing.T) {
+	yes, no := true, false
+	for _, defaults := range [][]string{nil, {"third-party=on"}} {
+		s := store(t, defaults...)
+		machine(t, s, "vm", true)
+		on := len(defaults) > 0
+		inside := project(t, "sub/x", PrivateFile)
+		link := project(t)
+		os.Symlink("/nonexistent", filepath.Join(link, PrivateFile))
+		for name, x := range map[string]struct {
+			dir  string
+			f    func(*Request)
+			want bool
+		}{
+			"nothing":            {project(t), nil, on},
+			"asked":              {project(t), func(q *Request) { q.AskThird = &yes }, true},
+			"refused":            {project(t, ThirdPartyFile), func(q *Request) { q.AskThird = &no }, false},
+			"file":               {project(t, ThirdPartyFile), nil, true},
+			"private":            {project(t, ThirdPartyFile), func(q *Request) { q.AskThird, q.Private = &yes, true }, false},
+			"private file":       {project(t, ThirdPartyFile, PrivateFile), func(q *Request) { q.AskThird = &yes }, false},
+			"private link":       {link, func(q *Request) { q.AskThird = &yes }, false},
+			"part of a private":  {filepath.Join(inside, "sub"), func(q *Request) { q.AskThird = &yes }, false},
+			"private one inside": {project(t, "b", "z/deep/"+PrivateFile), func(q *Request) { q.AskThird = &yes }, false},
+			"left out of a list": {project(t, "z/"+PrivateFile), func(q *Request) { q.AskThird, q.Exclude = &yes, []string{PrivateFile} }, false},
+			"inside, in parts":   {project(t, "v/1", "v/2", "z/"+PrivateFile), func(q *Request) { q.AskThird, q.Each = &yes, "v/*" }, false},
+		} {
+			q := Request{Queue: true}
+			q.Dir, q.Command = x.dir, "true"
+			if x.f != nil {
+				x.f(&q)
+			}
+			sent, err := Submit(s, q)
+			if !x.want {
+				if !errors.Is(err, ErrNobody) || !strings.Contains(err.Error(), "third party") {
+					t.Errorf("%v, %s: %v", defaults, name, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%v, %s: %v", defaults, name, err)
+				continue
+			}
+			if j, _ := s.Get(sent.Jobs[0]); !j.ThirdParty {
+				t.Errorf("%v, %s: not allowed", defaults, name)
+			}
+		}
+		// With a machine of the user, the private job is queued, and kept for it.
+		machine(t, s, "pc", false)
+		for _, d := range []string{inside, project(t, "v/1", "v/2", "z/"+PrivateFile)} {
+			for range 2 {
+				if j := send(t, s, d, func(q *Request) { q.AskThird, q.Split = &yes, 2 }); j.ThirdParty {
+					t.Error("a private job may leave")
+				}
+			}
+		}
+		for _, j := range s.Jobs() {
+			if strings.Contains(j.Dir, filepath.Base(inside)) && j.ThirdParty {
+				t.Error("one part may leave")
+			}
+		}
+	}
+}
+
+func TestBadSettingsStopEverything(t *testing.T) {
+	s := store(t)
+	machine(t, s, "pc", false)
+	os.WriteFile(filepath.Join(s.Dir, "defaults.json"), []byte(`{"third_party": true, "minutes": 9999}`), 0o600)
+	q := Request{}
+	q.Dir, q.Command = project(t), "true"
+	if _, err := Submit(s, q); err == nil || !strings.Contains(err.Error(), "minutes") || len(s.Jobs()) != 0 {
+		t.Error(err)
+	}
+}

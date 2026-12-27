@@ -2,9 +2,11 @@
 package proto
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -146,4 +148,23 @@ func WriteFile(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(f.Name(), path)
+}
+
+// Size reads an amount of memory or disk, in MB.
+func Size(v string) (int64, error) {
+	n := strings.TrimRight(strings.ToLower(v), "ib")
+	unit := 1.0
+	switch {
+	case strings.HasSuffix(n, "g"):
+		unit, n = 1024, strings.TrimSuffix(n, "g")
+	case strings.HasSuffix(n, "m"):
+		n = strings.TrimSuffix(n, "m")
+	default:
+		return 0, fmt.Errorf("%q: write a size such as 512m or 4g", v)
+	}
+	x, err := strconv.ParseFloat(n, 64)
+	if err != nil || !(x > 0) || x > 1e6 {
+		return 0, fmt.Errorf("%q: write a size such as 512m or 4g", v)
+	}
+	return int64(x * unit), nil
 }
