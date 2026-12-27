@@ -1,0 +1,7 @@
+/sparebox
+/dist/
+*.pem
+*.key
+id_*
+.env*
+.sparebox/
