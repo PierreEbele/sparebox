@@ -85,16 +85,19 @@ func Setup(c Config, hostKey string, in io.Reader, out io.Writer) error {
 	return c.Save()
 }
 
-const service = "sparebox.service"
+const (
+	service     = "sparebox.service"
+	trayService = "sparebox-tray.service"
+)
 
 // unit asks systemd where it looks: the terminal may use another configuration folder.
-func unit() string {
+func unit(service string) string {
 	env, _ := exec.Command("systemctl", "--user", "show-environment").Output()
 	home, _ := os.UserHomeDir()
-	return unitPath(string(env), home)
+	return unitPath(string(env), home, service)
 }
 
-func unitPath(env, home string) string {
+func unitPath(env, home, service string) string {
 	d := filepath.Join(home, ".config")
 	for _, l := range strings.Split(env, "\n") {
 		if v, ok := strings.CutPrefix(l, "XDG_CONFIG_HOME="); ok && filepath.IsAbs(v) {
@@ -119,6 +122,14 @@ func ownHome() error {
 	return nil
 }
 
+func cleanExe() (string, error) {
+	exe, err := os.Executable()
+	if err == nil && strings.ContainsAny(exe, " %\"'\\") {
+		err = errors.New("the path of sparebox contains a special character: move it first")
+	}
+	return exe, err
+}
+
 // On installs the service if needed, and starts it.
 func On() error {
 	if err := ownHome(); err != nil {
@@ -127,12 +138,9 @@ func On() error {
 	if _, err := Load(); err != nil {
 		return err
 	}
-	exe, err := os.Executable()
+	exe, err := cleanExe()
 	if err != nil {
 		return err
-	}
-	if strings.ContainsAny(exe, " %\"'\\") {
-		return errors.New("the path of sparebox contains a special character: move it first")
 	}
 	u := fmt.Sprintf(`[Unit]
 Description=sparebox: lends this machine's spare power
@@ -149,10 +157,7 @@ Nice=10
 [Install]
 WantedBy=default.target
 `, exe)
-	if err := os.MkdirAll(filepath.Dir(unit()), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(unit(), []byte(u), 0o644); err != nil {
+	if err := writeUnit(service, u); err != nil {
 		return err
 	}
 	if err := SetFlag("off", false); err != nil {
@@ -161,13 +166,77 @@ WantedBy=default.target
 	if err := SetFlag("paused", false); err != nil {
 		return err
 	}
-	if err := systemctl("daemon-reload"); err != nil {
-		return err
-	}
 	if err := systemctl("enable", service); err != nil {
 		return err
 	}
 	return systemctl("restart", service)
+}
+
+func writeUnit(name, text string) error {
+	p := unit(name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		return err
+	}
+	return systemctl("daemon-reload")
+}
+
+func removeUnit(name string) bool {
+	if _, err := os.Stat(unit(name)); err != nil {
+		return false
+	}
+	systemctl("disable", "--now", name)
+	os.Remove(unit(name))
+	systemctl("daemon-reload")
+	return true
+}
+
+// TrayOn shows the icon now, and each time the desktop starts.
+func TrayOn() error {
+	if err := ownHome(); err != nil {
+		return err
+	}
+	if _, err := Load(); err != nil {
+		return err
+	}
+	if systemctl("is-active", "-q", "graphical-session.target") != nil {
+		return errors.New("no desktop is open here, or it does not announce itself to systemd: start \"sparebox tray\" from its own list of programs instead")
+	}
+	exe, err := cleanExe()
+	if err != nil {
+		return err
+	}
+	if err := writeUnit(trayService, fmt.Sprintf(`[Unit]
+Description=sparebox: icon on the desktop
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%s tray
+Restart=on-failure
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target
+`, exe)); err != nil {
+		return err
+	}
+	if err := systemctl("enable", trayService); err != nil {
+		return err
+	}
+	return systemctl("restart", trayService)
+}
+
+// TrayOff removes the icon for good.
+func TrayOff() error {
+	if err := ownHome(); err != nil {
+		return err
+	}
+	removeUnit(trayService)
+	return nil
 }
 
 // Restart applies new settings if the service is running.
@@ -186,7 +255,7 @@ func Off() error {
 	if err := SetFlag("off", true); err != nil {
 		return err
 	}
-	if _, err := os.Stat(unit()); err != nil {
+	if _, err := os.Stat(unit(service)); err != nil {
 		return nil
 	}
 	return systemctl("stop", service)
@@ -199,11 +268,11 @@ func Remove(out io.Writer) error {
 		return err
 	}
 	if os.Getenv("SPAREBOX_HOME") == "" {
-		if _, err := os.Stat(unit()); err == nil {
-			systemctl("disable", "--now", service)
-			os.Remove(unit())
-			systemctl("daemon-reload")
+		if removeUnit(service) {
 			fmt.Fprintln(out, "service removed")
+		}
+		if removeUnit(trayService) {
+			fmt.Fprintln(out, "icon removed")
 		}
 	} else if s := ReadStatus(); s != nil {
 		return errors.New("stop \"sparebox worker run\" first")

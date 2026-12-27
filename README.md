@@ -159,11 +159,11 @@ On the machine:
 
 On the server, `sparebox machine remove NAME` revokes a machine at once, even a lost or stolen one.
 
-`sparebox tray` shows an icon with the same controls on desktops that support tray icons, such as KDE.
+### Icon and window
 
-### Window
+`sparebox tray on` puts an icon on desktops that support them, such as KDE, now and at each login. `sparebox tray off` takes it away, and so does `worker remove`. Nothing is added to a machine unless you ask.
 
-Run `sparebox window` to open a small window: turn on, pause or turn off, see what is running and how much it uses, stop one job, look at the last ones, and change what is lent. It speaks English or French, like your system.
+Click the icon, or run `sparebox window`, to open a small window: turn on, pause or turn off, see what is running and how much it uses, stop one job, look at the last ones, and change what is lent. It speaks English or French, like your system.
 
 The window is a local page in your browser. It is served only while it is open, on `127.0.0.1` and a random port, with a link that works once, and it refuses requests from other sites. It loads nothing from the Internet. On a computer shared with people you do not trust, know that another account could see that link in the list of processes while the window opens.
 

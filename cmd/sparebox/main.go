@@ -54,7 +54,7 @@ On a machine that lends its power:
   sparebox worker status
   sparebox worker remove                delete everything, key included
   sparebox window                       small control panel for the desktop
-  sparebox tray                         icon for the desktop
+  sparebox tray on|off                  icon on the desktop, also after a restart
 `
 
 func main() {
@@ -103,7 +103,15 @@ func dispatch(a []string) (int, error) {
 		defer stop()
 		return 0, window.Run(ctx, window.Browser)
 	case "tray":
-		return 0, tray.Run()
+		switch strings.Join(a, " ") {
+		case "":
+			return 0, tray.Run()
+		case "on":
+			return 0, worker.TrayOn()
+		case "off":
+			return 0, worker.TrayOff()
+		}
+		return 2, errors.New("usage: sparebox tray [on|off]")
 	}
 	s, err := hub.Open()
 	if err != nil {

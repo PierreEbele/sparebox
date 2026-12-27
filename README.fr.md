@@ -159,11 +159,11 @@ Sur la machine :
 
 Sur le serveur, `sparebox machine remove NOM` coupe l'accès d'une machine immédiatement, même perdue ou volée.
 
-`sparebox tray` affiche une icône avec les mêmes commandes, sur les bureaux qui gèrent ces icônes, comme KDE.
+### Icône et fenêtre
 
-### Fenêtre
+`sparebox tray on` affiche une icône sur les bureaux qui les gèrent, comme KDE, tout de suite puis à chaque ouverture de session. `sparebox tray off` la retire, et `worker remove` aussi. Rien n'est ajouté à une machine sans votre demande.
 
-Lancez `sparebox window` pour ouvrir une petite fenêtre : allumer, mettre en pause ou couper, voir ce qui tourne et ce que cela utilise, arrêter un calcul, revoir les derniers et changer ce qui est prêté. Elle est en français ou en anglais, selon votre système.
+Cliquez sur l'icône, ou lancez `sparebox window`, pour ouvrir une petite fenêtre : allumer, mettre en pause ou couper, voir ce qui tourne et ce que cela utilise, arrêter un calcul, revoir les derniers et changer ce qui est prêté. Elle est en français ou en anglais, selon votre système.
 
 La fenêtre est une page locale dans votre navigateur. Elle n'est servie que pendant qu'elle est ouverte, sur `127.0.0.1` et un port au hasard, avec un lien qui marche une seule fois, et elle refuse les demandes venues d'autres sites. Elle ne charge rien depuis Internet. Sur un ordinateur partagé avec des gens en qui vous n'avez pas confiance, sachez qu'un autre compte pourrait voir ce lien dans la liste des programmes au moment de l'ouverture.
 
