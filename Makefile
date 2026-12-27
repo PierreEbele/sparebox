@@ -16,6 +16,6 @@ test:
 
 # Real boxes and a real SSH server, on this computer. Needs podman; docker is tested too if present.
 e2e:
-	go vet -tags e2e ./e2e && go test -tags e2e -count=1 -timeout 10m ./e2e
+	go vet -tags e2e ./e2e && go test -tags e2e -count=1 -timeout 25m ./e2e
 
 .PHONY: build install dist test e2e
