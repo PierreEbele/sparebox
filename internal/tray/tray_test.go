@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"bytes"
 	"context"
 	"sync/atomic"
 	"testing"
@@ -57,5 +58,20 @@ func TestToggle(t *testing.T) {
 	time.Sleep(time.Second)
 	if most.Load() != 1 || opened.Load() != 20 || open.Load() != 0 {
 		t.Errorf("many clicks: %d at once, opened %d times, %d left", most.Load(), opened.Load(), open.Load())
+	}
+}
+
+func TestIcon(t *testing.T) {
+	seen := [][]byte{}
+	for _, k := range []string{"ready", "off", "paused", "busy"} {
+		seen = append(seen, icon(k, 0))
+	}
+	seen = append(seen, icon("busy", levels))
+	for i := range seen {
+		for j := range i {
+			if bytes.Equal(seen[i], seen[j]) {
+				t.Errorf("icons %d and %d look the same", i, j)
+			}
+		}
 	}
 }
