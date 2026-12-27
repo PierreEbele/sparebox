@@ -5,3 +5,5 @@
 id_*
 .env*
 .sparebox/
+# Left by Podman when a test runs out of memory
+/e2e/oom
