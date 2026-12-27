@@ -1,0 +1,201 @@
+# sparebox
+
+**Your coding agents live on a small server. Your fast computer sits idle. sparebox lets the first borrow the second, safely.**
+
+[Français](README.fr.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works.en.dark.svg">
+  <img src="docs/how-it-works.en.light.svg" alt="Agents put jobs in a queue on the server. Your PC and your home server call the server over SSH, take jobs, run them in throwaway boxes without network, and return the results. The two machines never talk to each other.">
+</picture>
+
+## Why
+
+Running AI agents on a server is comfortable: they keep working when your laptop is closed, and you can reach them from your phone. But a cheap server is slow. As soon as an agent converts a video, builds a large project or runs a long test suite, everything else on it crawls.
+
+You probably own a much faster machine that does nothing most of the day. The usual ways to use it are not great:
+
+- **Give the agent SSH access to your PC**: it can now read your files, your browser, your keys.
+- **Run the agents on your PC**: they stop when it sleeps, and your accounts have to live there too.
+- **Rent a bigger server**: you pay all month for a few heavy minutes.
+
+With sparebox, an agent types one command. Its folder goes to a sealed box on your PC, the work runs there, the results come back, and the box is destroyed.
+
+```console
+$ sparebox run -d . -r out -- ffmpeg -i talk.mov out/talk.mp4
+[sparebox] sent 812.4 MB
+[sparebox] left out: .env, .git
+[sparebox] job runs on pc
+...
+[sparebox] received out/talk.mp4
+```
+
+If your PC is off, another machine takes the job. If they are all off, the command says so at once (code 75), and the agent does the work on the server as before.
+
+## An example: T3 Code
+
+Say you run [T3 Code](https://github.com/pingdotgg/t3code) on a small cloud server, to follow several coding agents from any browser. You ask one of them: *"make vertical clips from these 20 videos"*.
+
+| | Without sparebox | With sparebox |
+|---|---|---|
+| Where it runs | On the 2 cores of the server | On your PC and your home server, together |
+| Your other agents | Slowed down until it is over | Not affected |
+| Your accounts | On the server | Still only on the server |
+| What your PC exposes | | No open port, no file, no key |
+
+The agent cuts the work by itself:
+
+```bash
+sparebox run -d . -r clips --each 'videos/*.mp4' -- './clip.sh "$SPAREBOX_ITEM"'
+```
+
+Each video is one part. Your PC takes as many as it has room for, your home server takes the others, and all the clips land in `clips/` on the server. Nothing changes in T3 Code itself: sparebox is a command, so it works with any agent that can use a terminal.
+
+## Install
+
+You need Linux on every machine (amd64 or arm64), an SSH server on the hub, and [Podman](https://podman.io) or Docker on the machines that lend their power. Nothing else: no open port, no domain, no VPN, no service on the hub.
+
+Build with Go 1.25 or later, then copy the single file to each machine:
+
+```bash
+make dist        # dist/sparebox-linux-amd64 and dist/sparebox-linux-arm64
+```
+
+or, on each machine, `make install`, which puts it in `~/.local/bin`.
+
+**1. On the machine that lends its power:**
+
+```bash
+sparebox worker setup --hub you@your-server --name pc
+```
+
+It creates a key for this machine only, shows the fingerprint of the server for you to compare, and prints a command.
+
+**2. On the server,** run that command:
+
+```bash
+sparebox machine add pc "ssh-ed25519 AAAA..."
+```
+
+**3. Back on the machine,** check that the walls hold, then start:
+
+```bash
+sparebox worker check
+sparebox worker on
+```
+
+On a machine where nobody stays logged in, also run `loginctl enable-linger`.
+
+Repeat for each machine, then choose who goes first: `sparebox machine order pc homeserver`.
+
+**4. Tell your agents.** `sparebox skill` prints short instructions, ready to be saved as a skill or added to the file your agent reads. For agents that prefer tools, add `sparebox mcp` as an MCP server (command `sparebox`, argument `mcp`).
+
+## Use
+
+```bash
+sparebox run -d . -r dist -- npm run build            # wait for the result
+sparebox run -c 4 -m 8g -t 240 -r out -- ./long.sh    # 4 cores, 8 GB, 4 hours
+sparebox run --gpu -r out -- python3 train.py         # NVIDIA card, if the machine lends it
+sparebox run --detach -r out -- ./long.sh             # prints an id, to use with logs, wait or cancel
+sparebox run --split 4 -- './test.sh $SPAREBOX_PART $SPAREBOX_PARTS'
+sparebox status
+```
+
+`sparebox run -h` lists every option.
+
+### Tools
+
+Boxes start almost empty: Debian and bash. Put the list of what a project needs in `sparebox.tools`, at its root:
+
+```
+apt: ffmpeg jq
+pip: numpy pillow==11.0
+npm: typescript
+```
+
+The first run installs them, and the image is kept for the next ones. It is deleted after two weeks without use. You can also lend an image of your own: `sparebox worker set image.video=localhost/my-video-tools`, then `sparebox run --image video`.
+
+### Several machines at once
+
+`--split N` makes N parts, and `--each PATTERN` one part per file. They are spread over the machines that have room. Parts cannot talk to each other: that would mean opening a network between your machines. When a step needs every result, run it afterwards, since the results are all back on the server.
+
+### Notes between agents
+
+`sparebox note "..."` leaves a tip, and `sparebox notes` reads them. An agent that found the right option saves an hour for the next one.
+
+## Security
+
+Agents run code nobody has read. sparebox assumes that this code can be hostile.
+
+**What is protected**
+
+- **Your files.** A job sees the folder that was sent, and nothing of the machine.
+- **Your network.** A box has no network at all: no Internet, no local network, no way to call home.
+- **Your machine.** No administrator rights, no way to gain some, a read-only system, a filter on system calls, and hard limits on processor, memory and number of processes. A job that fills the disk is stopped.
+- **Your secrets.** `.env` files, private keys, credentials and `.git` are never sent, and the command shows what it left out. Add your own patterns to `.spareboxignore`.
+- **Your server.** Machines call it, never the opposite. Each one has its own key, which can only take jobs and return results: no terminal, no port forwarding. What comes back can only be written where you asked.
+- **The other machines.** They do not know each other, and one cannot see the jobs of another.
+
+Installing tools does need the Internet. It happens in a separate box that never sees your project, through a filter that only allows public addresses.
+
+**What is not protected**
+
+- A flaw in the Linux kernel, Podman or Docker could let a job out. Keep them up to date. For code you believe to be hostile, use a virtual machine.
+- Someone who controls a machine can read the jobs sent to it and return false results. Only add machines you trust, and check what comes back before running it.
+- A secret in a file with an ordinary name is sent like any other file.
+- Docker usually works as administrator, so an escape would be worse than with Podman, which sparebox prefers for that reason.
+- With `--gpu`, the job can talk to the NVIDIA driver. The card is off by default, and has to be allowed on the machine, then asked for by the job.
+- Disk use is checked every 2 seconds, so a job can go a little over its limit.
+
+## Pause, turn off, remove
+
+On the machine:
+
+| Command | Effect |
+|---|---|
+| `sparebox worker pause` | Finishes the current jobs, takes no more. `resume` to go on |
+| `sparebox worker off` | Stops everything now, and stays off after a reboot. `on` to start again |
+| `sparebox worker remove` | Deletes the service, boxes, images, settings and key, and revokes the key on the server |
+
+On the server, `sparebox machine remove NAME` revokes a machine at once, even a lost or stolen one.
+
+`sparebox tray` shows an icon with the same controls on desktops that support tray icons, such as KDE.
+
+## Settings
+
+`sparebox worker set cpus=2 memory=4g` changes what a machine lends. It restarts the service, so do it when no job is running.
+
+| Setting | Default | |
+|---|---|---|
+| `cpus`, `memory` | half, a third | Most that all jobs can use together |
+| `disk` | 40g | Most that one job can write |
+| `min-free` | 20g | Jobs stop when the disk has less left |
+| `max-minutes` | 720 | Longest job |
+| `busy` | 70 | Takes no new job while you use more than this share of the processor |
+| `gpu` | off | Lend the NVIDIA card |
+| `tools` | on | Allow projects to install tools |
+| `cache` | 20g | Space for images with tools |
+| `image.NAME` | | Lend an image you made |
+
+Jobs always run at low priority: your own programs go first.
+
+## How it works
+
+The queue is a folder on the server, `~/.sparebox`. Each machine keeps one SSH connection open and waits. Its key is tied to a single command, `sparebox gate`, which hands out jobs in order: urgent ones first, then the oldest. The first machine in your order of preference that has enough free cores and memory gets the job. A large job that has waited 10 minutes stops being overtaken by small ones.
+
+When a connection drops, the job goes on and the output catches up later. When a machine disappears for 90 seconds, the agent is told, or the job starts again elsewhere if it was sent with `--retry`.
+
+## Limits
+
+Linux only. NVIDIA cards only. No network inside a job. Work that cannot be cut into independent parts runs on one machine.
+
+## Tests
+
+```bash
+make test    # quick
+make e2e     # real SSH server, real boxes, attempts to escape
+```
+
+## License
+
+[MIT](LICENSE)

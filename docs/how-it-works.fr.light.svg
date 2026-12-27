@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" font-family="system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><defs><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c8641e"/></marker><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2e8b5e"/></marker></defs>
+<rect x="0" y="0" width="960" height="500" rx="18" fill="#f7f6f2" />
+<rect x="28" y="28" width="300" height="444" rx="16" fill="#ffffff" stroke="#d9d6cc" stroke-width="1.5" />
+<text x="52" y="66" font-size="20" fill="#23221f" font-weight="650" text-anchor="start">Votre serveur</text>
+<text x="52" y="88" font-size="14" fill="#6b6860" font-weight="400" text-anchor="start">petit, toujours allumé</text>
+<rect x="52" y="110" width="78" height="36" rx="18" fill="#fbeadd" stroke="#c8641e" stroke-width="1.5" />
+<text x="91" y="133" font-size="13.5" fill="#c8641e" font-weight="600" text-anchor="middle">agent 1</text>
+<path d="M91 150v22" stroke="#c8641e" stroke-width="2" marker-end="url(#w)"/>
+<rect x="138" y="110" width="78" height="36" rx="18" fill="#fbeadd" stroke="#c8641e" stroke-width="1.5" />
+<text x="177" y="133" font-size="13.5" fill="#c8641e" font-weight="600" text-anchor="middle">agent 2</text>
+<path d="M177 150v22" stroke="#c8641e" stroke-width="2" marker-end="url(#w)"/>
+<rect x="224" y="110" width="78" height="36" rx="18" fill="#fbeadd" stroke="#c8641e" stroke-width="1.5" />
+<text x="263" y="133" font-size="13.5" fill="#c8641e" font-weight="600" text-anchor="middle">agent 3</text>
+<path d="M263 150v22" stroke="#c8641e" stroke-width="2" marker-end="url(#w)"/>
+<rect x="52" y="184" width="250" height="212" rx="12" fill="#f7f6f2" stroke="#d9d6cc" stroke-width="1.5" />
+<text x="70" y="213" font-size="15.5" fill="#23221f" font-weight="650" text-anchor="start">File d'attente</text>
+<rect x="66" y="228" width="222" height="26" rx="8" fill="#e3f2ea" stroke="#2e8b5e" stroke-width="1.5" />
+<text x="80" y="246" font-size="13.5" fill="#23221f" font-weight="400" text-anchor="start">vidéo 1</text>
+<text x="276" y="246" font-size="12.5" fill="#2e8b5e" font-weight="600" text-anchor="end">en cours</text>
+<rect x="66" y="260" width="222" height="26" rx="8" fill="#e3f2ea" stroke="#2e8b5e" stroke-width="1.5" />
+<text x="80" y="278" font-size="13.5" fill="#23221f" font-weight="400" text-anchor="start">vidéo 2</text>
+<text x="276" y="278" font-size="12.5" fill="#2e8b5e" font-weight="600" text-anchor="end">en cours</text>
+<rect x="66" y="292" width="222" height="26" rx="8" fill="#e3f2ea" stroke="#2e8b5e" stroke-width="1.5" />
+<text x="80" y="310" font-size="13.5" fill="#23221f" font-weight="400" text-anchor="start">vidéo 3</text>
+<text x="276" y="310" font-size="12.5" fill="#2e8b5e" font-weight="600" text-anchor="end">en cours</text>
+<rect x="66" y="324" width="222" height="26" rx="8" fill="#ffffff" stroke="#d9d6cc" stroke-width="1.5" />
+<text x="80" y="342" font-size="13.5" fill="#23221f" font-weight="400" text-anchor="start">vidéo 4</text>
+<text x="276" y="342" font-size="12.5" fill="#6b6860" font-weight="400" text-anchor="end">en attente</text>
+<rect x="66" y="356" width="222" height="26" rx="8" fill="#ffffff" stroke="#d9d6cc" stroke-width="1.5" />
+<text x="80" y="374" font-size="13.5" fill="#23221f" font-weight="400" text-anchor="start">vidéo 5</text>
+<text x="276" y="374" font-size="12.5" fill="#6b6860" font-weight="400" text-anchor="end">en attente</text>
+<g transform="translate(54,424)" fill="none" stroke="#6b6860" stroke-width="2"><rect x="0" y="7" width="15" height="12" rx="3"/><path d="M3.5 7V4.500a4 4 0 0 1 8 0V7"/></g>
+<text x="80" y="442" font-size="14" fill="#6b6860" font-weight="400" text-anchor="start">Comptes et clés restent ici</text>
+<rect x="600" y="28" width="332" height="208" rx="16" fill="#ffffff" stroke="#d9d6cc" stroke-width="1.5" />
+<text x="624" y="64" font-size="20" fill="#23221f" font-weight="650" text-anchor="start">Votre PC</text>
+<text x="624" y="86" font-size="14" fill="#6b6860" font-weight="400" text-anchor="start">rapide, parfois éteint</text>
+<text x="908" y="86" font-size="13" fill="#2e8b5e" font-weight="600" text-anchor="end">prête 4 cœurs, 10 Go</text>
+<rect x="624" y="104" width="138" height="80" rx="10" fill="#e3f2ea" stroke="#2e8b5e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="693" y="140" font-size="16" fill="#2e8b5e" font-weight="650" text-anchor="middle">vidéo 1</text>
+<text x="693" y="162" font-size="12.5" fill="#6b6860" font-weight="400" text-anchor="middle">boîte jetable</text>
+<rect x="770" y="104" width="138" height="80" rx="10" fill="#e3f2ea" stroke="#2e8b5e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="839" y="140" font-size="16" fill="#2e8b5e" font-weight="650" text-anchor="middle">vidéo 2</text>
+<text x="839" y="162" font-size="12.5" fill="#6b6860" font-weight="400" text-anchor="middle">boîte jetable</text>
+<text x="624" y="214" font-size="13.5" fill="#6b6860" font-weight="400" text-anchor="start">sans réseau · sans accès à vos fichiers</text>
+<path d="M596 132H338" stroke="#2e8b5e" stroke-width="3" marker-end="url(#a)"/>
+<text x="464" y="118" font-size="14.5" fill="#23221f" font-weight="600" text-anchor="middle">appelle en SSH</text>
+<text x="464" y="157" font-size="13" fill="#6b6860" font-weight="400" text-anchor="middle">prend un calcul, rend le résultat</text>
+<rect x="600" y="264" width="332" height="208" rx="16" fill="#ffffff" stroke="#d9d6cc" stroke-width="1.5" />
+<text x="624" y="300" font-size="20" fill="#23221f" font-weight="650" text-anchor="start">Votre serveur maison</text>
+<text x="624" y="322" font-size="14" fill="#6b6860" font-weight="400" text-anchor="start">toujours allumé</text>
+<text x="908" y="322" font-size="13" fill="#2e8b5e" font-weight="600" text-anchor="end">prête 2 cœurs, 4 Go</text>
+<rect x="624" y="340" width="138" height="80" rx="10" fill="#e3f2ea" stroke="#2e8b5e" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="693" y="376" font-size="16" fill="#2e8b5e" font-weight="650" text-anchor="middle">vidéo 3</text>
+<text x="693" y="398" font-size="12.5" fill="#6b6860" font-weight="400" text-anchor="middle">boîte jetable</text>
+<text x="624" y="450" font-size="13.5" fill="#6b6860" font-weight="400" text-anchor="start">sans réseau · sans accès à vos fichiers</text>
+<path d="M596 368H338" stroke="#2e8b5e" stroke-width="3" marker-end="url(#a)"/>
+<text x="464" y="354" font-size="14.5" fill="#23221f" font-weight="600" text-anchor="middle">appelle en SSH</text>
+<text x="464" y="393" font-size="13" fill="#6b6860" font-weight="400" text-anchor="middle">prend un calcul, rend le résultat</text>
+<path d="M766 240v20" stroke="#6b6860" stroke-width="2" stroke-dasharray="3 3"/><path d="M759 243l14 14m0-14l-14 14" stroke="#c8641e" stroke-width="2.500"/>
+<text x="746" y="255" font-size="13" fill="#6b6860" font-weight="400" text-anchor="end">ne se parlent jamais</text>
+</svg>

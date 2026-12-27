@@ -1,0 +1,201 @@
+# sparebox
+
+**Vos agents de code vivent sur un petit serveur. Votre ordinateur rapide ne fait rien. sparebox permet aux premiers d'emprunter le second, sans danger.**
+
+[English](README.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/how-it-works.fr.dark.svg">
+  <img src="docs/how-it-works.fr.light.svg" alt="Les agents déposent des calculs dans une file d'attente sur le serveur. Votre PC et votre serveur maison appellent le serveur en SSH, prennent des calculs, les font dans des boîtes jetables sans réseau et rendent les résultats. Les deux machines ne se parlent jamais.">
+</picture>
+
+## Pourquoi
+
+Faire tourner des agents IA sur un serveur est confortable : ils continuent quand votre ordinateur est fermé, et vous les suivez depuis votre téléphone. Mais un serveur pas cher est lent. Dès qu'un agent convertit une vidéo, compile un gros projet ou lance une longue série de tests, tout le reste rame.
+
+Vous avez sûrement une machine bien plus rapide qui ne fait rien de la journée. Les solutions habituelles ont toutes un défaut :
+
+- **Donner à l'agent un accès SSH à votre PC** : il peut lire vos fichiers, votre navigateur et vos clés.
+- **Installer les agents sur votre PC** : ils s'arrêtent quand il se met en veille, et vos comptes doivent s'y trouver aussi.
+- **Louer un plus gros serveur** : vous payez tout le mois pour quelques minutes intenses.
+
+Avec sparebox, l'agent tape une commande. Son dossier part dans une boîte fermée sur votre PC, le travail s'y fait, les résultats reviennent et la boîte est détruite.
+
+```console
+$ sparebox run -d . -r out -- ffmpeg -i talk.mov out/talk.mp4
+[sparebox] sent 812.4 MB
+[sparebox] left out: .env, .git
+[sparebox] job runs on pc
+...
+[sparebox] received out/talk.mp4
+```
+
+Si votre PC est éteint, une autre machine prend le calcul. Si elles sont toutes éteintes, la commande le dit tout de suite (code 75), et l'agent fait le travail sur le serveur comme avant.
+
+## Un exemple : T3 Code
+
+Imaginons que vous utilisez [T3 Code](https://github.com/pingdotgg/t3code) sur un petit serveur loué, pour suivre plusieurs agents depuis n'importe quel navigateur. Vous demandez à l'un d'eux : *« fais des clips verticaux avec ces 20 vidéos »*.
+
+| | Sans sparebox | Avec sparebox |
+|---|---|---|
+| Où ça tourne | Sur les 2 cœurs du serveur | Sur votre PC et votre serveur maison, ensemble |
+| Vos autres agents | Ralentis jusqu'à la fin | Pas touchés |
+| Vos comptes | Sur le serveur | Toujours seulement sur le serveur |
+| Ce que votre PC expose | | Aucun port ouvert, aucun fichier, aucune clé |
+
+L'agent découpe le travail lui-même :
+
+```bash
+sparebox run -d . -r clips --each 'videos/*.mp4' -- './clip.sh "$SPAREBOX_ITEM"'
+```
+
+Chaque vidéo devient un morceau. Votre PC en prend autant qu'il a de place, votre serveur maison prend les autres, et tous les clips arrivent dans `clips/` sur le serveur. Rien ne change dans T3 Code : sparebox est une simple commande, donc il marche avec tout agent capable d'utiliser un terminal.
+
+## Installation
+
+Il faut Linux partout (amd64 ou arm64), un serveur SSH sur le serveur central, et [Podman](https://podman.io) ou Docker sur les machines qui prêtent leur puissance. Rien d'autre : aucun port à ouvrir, aucun domaine, aucun VPN, aucun service sur le serveur central.
+
+Compilez avec Go 1.25 ou plus récent, puis copiez l'unique fichier sur chaque machine :
+
+```bash
+make dist        # dist/sparebox-linux-amd64 et dist/sparebox-linux-arm64
+```
+
+ou lancez `make install` sur chaque machine, qui le place dans `~/.local/bin`.
+
+**1. Sur la machine qui prête sa puissance :**
+
+```bash
+sparebox worker setup --hub vous@votre-serveur --name pc
+```
+
+La commande crée une clé pour cette machine seulement, affiche l'empreinte du serveur pour que vous la compariez, puis donne une commande à copier.
+
+**2. Sur le serveur,** lancez cette commande :
+
+```bash
+sparebox machine add pc "ssh-ed25519 AAAA..."
+```
+
+**3. De retour sur la machine,** vérifiez que l'isolation tient, puis démarrez :
+
+```bash
+sparebox worker check
+sparebox worker on
+```
+
+Sur une machine où personne ne reste connecté, lancez aussi `loginctl enable-linger`.
+
+Recommencez pour chaque machine, puis choisissez l'ordre : `sparebox machine order pc maison`.
+
+**4. Prévenez vos agents.** `sparebox skill` affiche un court mode d'emploi, à enregistrer comme skill ou à ajouter au fichier que lit votre agent. Pour les agents qui préfèrent des outils, ajoutez `sparebox mcp` comme serveur MCP (commande `sparebox`, argument `mcp`).
+
+## Utilisation
+
+```bash
+sparebox run -d . -r dist -- npm run build            # attend le résultat
+sparebox run -c 4 -m 8g -t 240 -r out -- ./long.sh    # 4 cœurs, 8 Go, 4 heures
+sparebox run --gpu -r out -- python3 train.py         # carte NVIDIA, si la machine la prête
+sparebox run --detach -r out -- ./long.sh             # donne un numéro, pour logs, wait ou cancel
+sparebox run --split 4 -- './test.sh $SPAREBOX_PART $SPAREBOX_PARTS'
+sparebox status
+```
+
+`sparebox run -h` affiche toutes les options.
+
+### Outils
+
+Les boîtes sont presque vides au départ : Debian et bash. Mettez la liste de ce qu'il faut au projet dans `sparebox.tools`, à sa racine :
+
+```
+apt: ffmpeg jq
+pip: numpy pillow==11.0
+npm: typescript
+```
+
+Le premier calcul les installe, et l'image est gardée pour les suivants. Elle est supprimée après deux semaines sans usage. Vous pouvez aussi prêter une image à vous : `sparebox worker set image.video=localhost/mes-outils-video`, puis `sparebox run --image video`.
+
+### Plusieurs machines à la fois
+
+`--split N` fait N morceaux, et `--each MOTIF` un morceau par fichier. Ils sont répartis sur les machines qui ont de la place. Les morceaux ne peuvent pas se parler : il faudrait ouvrir un réseau entre vos machines. Quand une étape a besoin de tous les résultats, lancez-la ensuite, puisqu'ils sont tous revenus sur le serveur.
+
+### Astuces entre agents
+
+`sparebox note "..."` laisse une astuce, et `sparebox notes` les relit. Un agent qui a trouvé la bonne option fait gagner une heure au suivant.
+
+## Sécurité
+
+Les agents lancent du code que personne n'a lu. sparebox part du principe que ce code peut être hostile.
+
+**Ce qui est protégé**
+
+- **Vos fichiers.** Un calcul voit le dossier envoyé, et rien de la machine.
+- **Votre réseau.** Une boîte n'a aucun réseau : ni Internet, ni réseau local, ni moyen d'envoyer des données dehors.
+- **Votre machine.** Aucun droit d'administrateur, aucun moyen d'en obtenir, un système en lecture seule, un filtre sur les appels système, et des limites strictes de processeur, de mémoire et de nombre de processus. Un calcul qui remplit le disque est arrêté.
+- **Vos secrets.** Les fichiers `.env`, les clés privées, les identifiants et `.git` ne partent jamais, et la commande affiche ce qu'elle a retiré. Ajoutez vos motifs dans `.spareboxignore`.
+- **Votre serveur.** Les machines l'appellent, jamais l'inverse. Chacune a sa propre clé, qui permet seulement de prendre un calcul et de rendre le résultat : ni terminal, ni redirection de port. Ce qui revient ne peut être écrit que là où vous l'avez demandé.
+- **Les autres machines.** Elles ne se connaissent pas, et l'une ne voit pas les calculs de l'autre.
+
+Installer des outils demande Internet. Cela se passe dans une boîte à part qui ne voit jamais votre projet, à travers un filtre qui n'autorise que les adresses publiques.
+
+**Ce qui n'est pas protégé**
+
+- Une faille du noyau Linux, de Podman ou de Docker pourrait laisser sortir un calcul. Tenez-les à jour. Pour du code que vous pensez hostile, utilisez une machine virtuelle.
+- Quelqu'un qui contrôle une machine peut lire les calculs qu'elle reçoit et rendre de faux résultats. N'ajoutez que des machines de confiance, et vérifiez ce qui revient avant de l'exécuter.
+- Un secret rangé dans un fichier au nom banal part comme les autres fichiers.
+- Docker travaille en général comme administrateur : une évasion y serait plus grave qu'avec Podman, que sparebox préfère pour cette raison.
+- Avec `--gpu`, le calcul peut parler au pilote NVIDIA. La carte est coupée par défaut : la machine doit l'autoriser, puis le calcul la demander.
+- L'espace disque est vérifié toutes les 2 secondes, donc un calcul peut dépasser un peu sa limite.
+
+## Pause, arrêt, suppression
+
+Sur la machine :
+
+| Commande | Effet |
+|---|---|
+| `sparebox worker pause` | Finit les calculs en cours, n'en prend plus. `resume` pour reprendre |
+| `sparebox worker off` | Arrête tout de suite, et reste arrêté après un redémarrage. `on` pour relancer |
+| `sparebox worker remove` | Supprime le service, les boîtes, les images, les réglages et la clé, et retire la clé du serveur |
+
+Sur le serveur, `sparebox machine remove NOM` coupe l'accès d'une machine immédiatement, même perdue ou volée.
+
+`sparebox tray` affiche une icône avec les mêmes commandes, sur les bureaux qui gèrent ces icônes, comme KDE.
+
+## Réglages
+
+`sparebox worker set cpus=2 memory=4g` change ce que prête une machine. Le service redémarre, donc faites-le quand aucun calcul ne tourne.
+
+| Réglage | Par défaut | |
+|---|---|---|
+| `cpus`, `memory` | la moitié, un tiers | Maximum pour tous les calculs réunis |
+| `disk` | 40g | Maximum qu'un calcul peut écrire |
+| `min-free` | 20g | Les calculs s'arrêtent s'il reste moins de place |
+| `max-minutes` | 720 | Durée maximale |
+| `busy` | 70 | Aucun nouveau calcul tant que vous utilisez plus que cette part du processeur |
+| `gpu` | off | Prêter la carte NVIDIA |
+| `tools` | on | Autoriser les projets à installer des outils |
+| `cache` | 20g | Place pour les images avec outils |
+| `image.NOM` | | Prêter une image à vous |
+
+Les calculs tournent toujours en priorité basse : vos programmes passent d'abord.
+
+## Fonctionnement
+
+La file d'attente est un dossier sur le serveur, `~/.sparebox`. Chaque machine garde une connexion SSH ouverte et attend. Sa clé est liée à une seule commande, `sparebox gate`, qui distribue les calculs dans l'ordre : les urgents d'abord, puis les plus anciens. La première machine de votre ordre de préférence qui a assez de cœurs et de mémoire libres prend le calcul. Un gros calcul qui attend depuis 10 minutes n'est plus doublé par les petits.
+
+Quand la connexion coupe, le calcul continue et l'affichage rattrape son retard. Quand une machine disparaît pendant 90 secondes, l'agent est prévenu, ou le calcul repart ailleurs s'il a été envoyé avec `--retry`.
+
+## Limites
+
+Linux seulement. Cartes NVIDIA seulement. Aucun réseau pendant un calcul. Un travail impossible à découper tourne sur une seule machine.
+
+## Tests
+
+```bash
+make test    # rapide
+make e2e     # vrai serveur SSH, vraies boîtes, tentatives d'évasion
+```
+
+## Licence
+
+[MIT](LICENSE)
