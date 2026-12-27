@@ -357,6 +357,7 @@ func TestFailures(t *testing.T) {
 		m.until("log", func() bool { o, _ := hub(t, "sparebox logs "+id); return strings.Contains(o, "go") })
 		m.stop(syscall.SIGTERM)
 		want(t, "sparebox wait "+id, 75, "turned off")
+		want(t, on+"-- true", 75, "is off")
 		m.start()
 	})
 	t.Run("pause", func(t *testing.T) {

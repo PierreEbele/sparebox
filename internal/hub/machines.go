@@ -18,10 +18,11 @@ type Machine struct {
 	Name string     `json:"-"`
 	Rank int        `json:"rank"`
 	Seen time.Time  `json:"-"`
+	Left bool       `json:"-"` // it said goodbye, and was not heard since
 	Beat proto.Beat `json:"-"`
 }
 
-func (m *Machine) Alive() bool { return time.Since(m.Seen) < aliveFor }
+func (m *Machine) Alive() bool { return !m.Left && time.Since(m.Seen) < aliveFor }
 
 func (s *Store) mpath(name, f string) string { return filepath.Join(s.Dir, "machines", name, f) }
 
@@ -40,6 +41,9 @@ func (s *Store) Machine(name string) (*Machine, error) {
 	if b, err := os.ReadFile(s.mpath(name, "beat.json")); err == nil && json.Unmarshal(b, &m.Beat) == nil {
 		if i, err := os.Stat(s.mpath(name, "beat.json")); err == nil {
 			m.Seen = i.ModTime()
+		}
+		if i, err := os.Stat(s.mpath(name, "bye")); err == nil {
+			m.Left = i.ModTime().After(m.Seen)
 		}
 	}
 	return m, nil

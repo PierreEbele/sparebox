@@ -49,6 +49,7 @@ type Job struct {
 	Item     string   `json:"item,omitempty"`
 
 	Dir      string               `json:"dir,omitempty"`
+	GiveUp   bool                 `json:"give_up,omitempty"` // do not wait for machines that are all off
 	PID      int                  `json:"pid,omitempty"`
 	PIDStart string               `json:"pid_start,omitempty"`
 	Status   string               `json:"status"`

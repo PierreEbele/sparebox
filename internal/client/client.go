@@ -117,6 +117,7 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 
 	j.Status, j.Created = proto.Queued, time.Now()
 	if q.Attached {
+		j.GiveUp = !q.Queue && !j.Retry
 		j.PID, j.PIDStart = os.Getpid(), hub.ProcStart(os.Getpid())
 	}
 	sent := &Sent{ID: hub.NewID()}

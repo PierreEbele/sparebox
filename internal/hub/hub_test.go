@@ -176,6 +176,34 @@ func TestLostMachine(t *testing.T) {
 	}
 }
 
+func TestMachineTurnedOff(t *testing.T) {
+	s := setup(t)
+	machine(t, s, "big", proto.Beat{CPUs: 9, MemoryMB: 9000})
+	patient := job(t, s, nil)
+	hurried := job(t, s, func(j *proto.Job) { j.GiveUp = true })
+	status := func(id string) string { s.Sweep(); j, _ := s.Get(id); return j.Status }
+	time.Sleep(20 * time.Millisecond)
+	if err := s.Gate("big", "bye", strings.NewReader(""), new(bytes.Buffer)); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := s.Machine("big"); m.Alive() || next(s, "big") != "" {
+		t.Error("it said goodbye")
+	}
+	if status(hurried) != proto.Queued {
+		t.Error("a restart must not lose jobs")
+	}
+	old := time.Now().Add(-time.Minute)
+	os.Chtimes(s.mpath("big", "beat.json"), old, old)
+	if status(patient) != proto.Queued || status(hurried) != proto.Finished {
+		t.Error("only the hurried job should give up")
+	}
+	time.Sleep(20 * time.Millisecond)
+	machine(t, s, "big", proto.Beat{CPUs: 9, MemoryMB: 9000})
+	if m, _ := s.Machine("big"); !m.Alive() || next(s, "big") != patient {
+		t.Error("it is back")
+	}
+}
+
 func TestGateKeepsMachinesApart(t *testing.T) {
 	s := setup(t)
 	machine(t, s, "big", proto.Beat{CPUs: 9, MemoryMB: 9000})

@@ -113,6 +113,9 @@ func Run(ctx context.Context, version string) error {
 	}
 	w.mu.Unlock()
 	w.wg.Wait()
+	bye, enough := context.WithTimeout(context.Background(), 5*time.Second)
+	w.c.ask(bye, "bye", nil, nil)
+	enough()
 	clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
 	defer stop()
 	return e.Clean(clean)

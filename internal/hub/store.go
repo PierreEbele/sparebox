@@ -22,6 +22,7 @@ const (
 	aliveFor   = 35 * time.Second // a machine is usable if it was heard from this recently
 	lostAfter  = 90 * time.Second // its jobs are given up after this long
 	offerFor   = 30 * time.Second // time to confirm an offer
+	giveUp     = 30 * time.Second // machines all off for this long: stop waiting for them
 	skipFor    = 2 * time.Minute  // a machine that did not confirm is skipped for this long
 	holdAfter  = 10 * time.Minute // after this wait, smaller jobs may no longer overtake
 	keepResult = 7 * 24 * time.Hour
@@ -177,6 +178,16 @@ func (s *Store) lose(j *proto.Job, why string) {
 	}
 }
 
+// deserted tells whether every machine that could run a job has been off for a while.
+func (s *Store) deserted(j *proto.Job) bool {
+	for _, m := range s.Machines() {
+		if m.CanEver(j) == "" && (m.Alive() || time.Since(m.Seen) < giveUp) {
+			return false
+		}
+	}
+	return true
+}
+
 // Sweep brings every job up to date. Call it with the lock held.
 func (s *Store) Sweep() {
 	now := time.Now()
@@ -189,6 +200,8 @@ func (s *Store) Sweep() {
 		case proto.Queued:
 			if j.Cancel {
 				end(j, proto.CodeCancelled, "cancelled")
+			} else if j.GiveUp && s.deserted(j) {
+				end(j, proto.CodeUnavailable, "every machine that could run this is off")
 			}
 		case proto.Offered:
 			if j.Cancel {
