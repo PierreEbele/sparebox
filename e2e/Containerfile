@@ -1,0 +1,5 @@
+FROM docker.io/library/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server && rm -rf /var/lib/apt/lists/* \
+ && useradd -m -s /bin/bash hub && passwd -d hub && mkdir -p /run/sshd && ssh-keygen -A \
+ && printf 'PasswordAuthentication no\nPermitEmptyPasswords no\nUsePAM no\n' > /etc/ssh/sshd_config.d/test.conf
+CMD ["/usr/sbin/sshd", "-D", "-e"]
