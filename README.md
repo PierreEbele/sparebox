@@ -194,6 +194,52 @@ To keep a project on your own machines whatever the other settings say, put an e
 
 `sparebox note "..."` leaves a tip, and `sparebox notes` reads them. An agent that found the right option saves an hour for the next one. With `--on NAME`, a tip is about one machine only, and shows `@NAME`; `sparebox notes --on NAME` shows those and the general ones.
 
+### Stats
+
+`sparebox stats` tells what each machine did for you. `--days 7` keeps the last days, `--on NAME` one machine.
+
+```
+Since 2026-01-05
+
+desktop
+  runs       50: 47 succeeded (94%), 2 failed, 1 cancelled
+  work       120h05m, the longest 6h12m (20260109-081502-1f0c9a7e)
+  queue      14s of wait on average
+  processor  71% of the cores given to the runs, on average
+  memory     5.2 GB at the highest
+  data       38.4 GB sent, 6.1 GB received
+  wake-ups   4
+```
+
+- A job started again on another machine counts as one run on each. One that never started does not count.
+- Work goes from the moment the machine takes the job until it is over, transfers and installation of tools included. Two runs at the same time count twice.
+- Processor is what the box used, out of the cores the job had asked for, over that whole time. 100% means that a job had no core to spare.
+- Memory includes the files that Linux keeps at hand, so a job that reads large files often gets close to its limit.
+- Data is the folders sent and the results received. It leaves out the output of the commands.
+- A wake-up counts when a job started after it.
+- What nobody measured is said to be so, and is never counted as zero. Processor and memory are read by the machine, outside the box, so they need a recent version there, and Linux 5.19 for memory.
+
+The figures come from `~/.sparebox/hub/runs.jsonl`: one line for each run, without the command, the folder or any file name.
+
+`sparebox stats --json` is meant for programs. Every field is always there, `null` when nothing was measured. A later version may add fields. If one had to change, `version` would too.
+
+| Field | |
+|---|---|
+| `version` | 1 |
+| `days`, `from`, `to` | What was asked with `--days`, or `null`. Start of the period, or of the first run. Now |
+| `machines` | One object for each machine, with its `name` and the fields below. Removed machines stay |
+| `total` | The same fields for all of them, without `name` |
+| `runs`, `succeeded`, `failed`, `cancelled` | Numbers of runs. The last three add up to the first |
+| `gpu_runs` | Runs that asked for the graphics card |
+| `seconds` | Work |
+| `wait_seconds_average` | Wait in the queue |
+| `cpu_seconds`, `cpu_percent` | Processor time, and share of the cores given to the runs, from 0 to 100 |
+| `memory_peak_mb` | Highest memory of a single run |
+| `sent_bytes`, `received_bytes` | Data |
+| `wakes` | Wake-ups |
+| `longest` | `job`, `machine`, `started` and `seconds` of the longest run, or `null` |
+| `measured` | `wait`, `cpu`, `memory`, `data`, `wakes`: on how many runs each figure stands |
+
 ## Security
 
 Agents run code nobody has read. sparebox assumes that this code can be hostile.

@@ -194,6 +194,52 @@ Pour garder un projet sur vos propres machines quels que soient les autres régl
 
 `sparebox note "..."` laisse une astuce, et `sparebox notes` les relit. Un agent qui a trouvé la bonne option fait gagner une heure au suivant. Avec `--on NOM`, une astuce ne concerne qu'une machine et affiche `@NOM` ; `sparebox notes --on NOM` montre celles-là et les générales.
 
+### Statistiques
+
+`sparebox stats` dit ce que chaque machine a fait pour vous. `--days 7` garde les derniers jours, `--on NOM` une seule machine.
+
+```
+Since 2026-01-05
+
+desktop
+  runs       50: 47 succeeded (94%), 2 failed, 1 cancelled
+  work       120h05m, the longest 6h12m (20260109-081502-1f0c9a7e)
+  queue      14s of wait on average
+  processor  71% of the cores given to the runs, on average
+  memory     5.2 GB at the highest
+  data       38.4 GB sent, 6.1 GB received
+  wake-ups   4
+```
+
+- Un calcul relancé sur une autre machine compte une fois sur chacune. Un calcul jamais commencé ne compte pas.
+- Le temps de travail va du moment où la machine prend le calcul jusqu'à sa fin, transferts et installation des outils compris. Deux calculs en même temps comptent deux fois.
+- Le processeur est ce que la boîte a utilisé, par rapport aux cœurs demandés par le calcul, sur toute cette durée. 100 % veut dire qu'il n'avait aucun cœur de trop.
+- La mémoire comprend les fichiers que Linux garde sous la main : un calcul qui lit de gros fichiers s'approche donc souvent de sa limite.
+- Les données sont les dossiers envoyés et les résultats reçus, sans le texte affiché par les commandes.
+- Un réveil compte quand un calcul a commencé juste après.
+- Ce que personne n'a mesuré est indiqué comme tel, et ne compte jamais comme zéro. Le processeur et la mémoire sont lus par la machine, hors de la boîte : il y faut donc une version récente, et Linux 5.19 pour la mémoire.
+
+Les chiffres viennent de `~/.sparebox/hub/runs.jsonl` : une ligne par calcul, sans la commande, ni le dossier, ni aucun nom de fichier.
+
+`sparebox stats --json` est fait pour les programmes. Chaque champ est toujours présent, à `null` quand rien n'a été mesuré. Une version future peut ajouter des champs. Si l'un d'eux devait changer, `version` changerait aussi.
+
+| Champ | |
+|---|---|
+| `version` | 1 |
+| `days`, `from`, `to` | Ce qui a été demandé avec `--days`, ou `null`. Début de la période, ou du premier calcul. Maintenant |
+| `machines` | Un objet par machine, avec son nom (`name`) et les champs ci-dessous. Les machines retirées restent |
+| `total` | Les mêmes champs pour toutes, sans `name` |
+| `runs`, `succeeded`, `failed`, `cancelled` | Nombres de calculs : tous, réussis, ratés, annulés. Les trois derniers font le premier |
+| `gpu_runs` | Calculs qui ont demandé la carte graphique |
+| `seconds` | Temps de travail |
+| `wait_seconds_average` | Attente moyenne dans la file |
+| `cpu_seconds`, `cpu_percent` | Temps de processeur, et part des cœurs donnés aux calculs, de 0 à 100 |
+| `memory_peak_mb` | Plus haute mémoire d'un seul calcul |
+| `sent_bytes`, `received_bytes` | Données |
+| `wakes` | Réveils |
+| `longest` | `job`, `machine`, `started` et `seconds` du plus long calcul, ou `null` |
+| `measured` | `wait`, `cpu`, `memory`, `data`, `wakes` : sur combien de calculs repose chaque chiffre |
+
 ## Sécurité
 
 Les agents lancent du code que personne n'a lu. sparebox part du principe que ce code peut être hostile.
