@@ -41,9 +41,9 @@ func (s *Store) ledger() string { return filepath.Join(s.Dir, "runs.jsonl") }
 
 func tenth(d time.Duration) float64 { return math.Round(max(d.Seconds(), 0)*10) / 10 }
 
-// ran tells whether a machine really started a finished job. A job cancelled while it was offered has
+// Ran tells whether a machine really started a finished job. A job cancelled while it was offered has
 // the time of the offer as its start.
-func ran(j *proto.Job) bool {
+func Ran(j *proto.Job) bool {
 	return j.RunsOn != "" && j.Attempt > 0 && !j.Started.IsZero() && j.Started.Sub(j.Offered) > time.Millisecond
 }
 
@@ -120,7 +120,7 @@ func (s *Store) catchUp(have []run) []run {
 	}
 	var add []run
 	for _, j := range append(s.History(math.MaxInt), s.Jobs()...) {
-		if j.Status != proto.Finished || !ran(j) {
+		if j.Status != proto.Finished || !Ran(j) {
 			continue
 		}
 		if r := runOf(j); !seen[r.key()] {

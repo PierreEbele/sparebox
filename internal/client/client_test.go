@@ -223,3 +223,31 @@ func TestJustLeft(t *testing.T) {
 		t.Error("its owner turned it off: nothing to wait for")
 	}
 }
+
+// The state of a job is read once a second: one that was over before that still says where it ran.
+func TestWaitTellsWhereAShortJobRan(t *testing.T) {
+	s := store(t)
+	machine(t, s, "pc", false)
+	dir := project(t)
+	for name, started := range map[string]bool{"started": true, "cancelled before it started": false} {
+		j := send(t, s, dir, nil)
+		j.Status, j.RunsOn, j.Attempt, j.Offered = proto.Finished, "pc", 1, time.Now().Add(-time.Second)
+		j.Started, j.Ended = j.Offered, time.Now()
+		if started {
+			j.Started = j.Offered.Add(100 * time.Millisecond)
+		}
+		if err := s.Save(j); err != nil {
+			t.Fatal(err)
+		}
+		var said []string
+		err := Wait(t.Context(), s, []string{j.ID}, func(*proto.Job, []byte) {},
+			func(j *proto.Job) { said = append(said, "start "+j.RunsOn) }, func(*proto.Job) { said = append(said, "end") })
+		want := "end"
+		if started {
+			want = "start pc, end"
+		}
+		if got := strings.Join(said, ", "); err != nil || got != want {
+			t.Errorf("%s: %q instead of %q, %v", name, got, want, err)
+		}
+	}
+}

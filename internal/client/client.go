@@ -446,7 +446,7 @@ func Wait(ctx context.Context, s *hub.Store, ids []string, onLog func(*proto.Job
 			if j.Attempt != a.attempt {
 				a.pos, a.started, a.attempt = 0, false, j.Attempt
 			}
-			if j.Status == proto.Running && !a.started {
+			if !a.started && (j.Status == proto.Running || j.Status == proto.Finished && hub.Ran(j)) {
 				a.started = true
 				onStart(j)
 			}
