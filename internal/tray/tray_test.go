@@ -61,6 +61,25 @@ func TestToggle(t *testing.T) {
 	}
 }
 
+func TestNews(t *testing.T) {
+	var n news
+	t0 := time.Now()
+	for i, s := range []struct {
+		at        int
+		busy, off bool
+		want      string
+	}{
+		{0, true, false, ""},                                                 // already busy when the icon starts
+		{2, false, false, ""}, {10, false, false, ""}, {12, true, false, ""}, // another job follows: say nothing
+		{14, false, false, ""}, {30, false, false, ""}, {35, false, false, "free"}, {40, false, false, ""},
+		{50, true, false, "busy"}, {52, true, false, ""}, {54, false, true, ""}, {90, false, false, ""}, // turned off: its owner knows
+	} {
+		if got := n.next(s.busy, s.off, t0.Add(time.Duration(s.at)*time.Second)); got != s.want {
+			t.Errorf("step %d: %q, want %q", i, got, s.want)
+		}
+	}
+}
+
 func TestIcon(t *testing.T) {
 	seen := [][]byte{}
 	for _, k := range []string{"ready", "off", "paused", "busy"} {

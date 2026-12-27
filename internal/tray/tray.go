@@ -15,10 +15,13 @@ import (
 	"time"
 
 	"fyne.io/systray"
+	"github.com/godbus/dbus/v5"
 
 	"github.com/PierreEbele/sparebox/internal/window"
 	"github.com/PierreEbele/sparebox/internal/worker"
 )
+
+const calm = 20 * time.Second // another job often follows
 
 // Ask makes the icon show its window. It tells false when there is no icon.
 func Ask() bool {
@@ -48,6 +51,40 @@ func lock() (*os.File, error) {
 	f.Truncate(0)
 	_, err = f.WriteString(strconv.Itoa(os.Getpid()))
 	return f, err
+}
+
+func notify(title, text string) {
+	c, err := dbus.SessionBus()
+	if err != nil {
+		return
+	}
+	c.Object("org.freedesktop.Notifications", "/org/freedesktop/Notifications").Go("org.freedesktop.Notifications.Notify", dbus.FlagNoReplyExpected, nil,
+		"sparebox", uint32(0), "computer", title, text, []string{}, map[string]dbus.Variant{}, int32(5000))
+}
+
+// news decides when to tell that the machine is used, and that it is free again.
+type news struct {
+	known, busy bool
+	free        time.Time
+}
+
+// next returns "busy" or "free" when it is worth a message.
+func (n *news) next(busy, off bool, now time.Time) (say string) {
+	switch {
+	case !n.known || off:
+		n.free = time.Time{}
+	case busy && !n.busy:
+		if n.free.IsZero() {
+			say = "busy"
+		}
+		n.free = time.Time{}
+	case !busy && n.busy:
+		n.free = now.Add(calm)
+	case !n.free.IsZero() && now.After(n.free):
+		n.free, say = time.Time{}, "free"
+	}
+	n.known, n.busy = true, busy
+	return say
 }
 
 func Run() error {
@@ -88,6 +125,7 @@ func Run() error {
 			level        int
 			paused, live bool
 		}
+		var n news
 		refresh := func() {
 			s, err := watch.Look()
 			if err != nil { // sparebox was removed from this machine
@@ -117,6 +155,12 @@ func Run() error {
 				pause.SetTitle(map[bool]string{false: say.pause, true: say.resume}[now.paused])
 				power.SetTitle(map[bool]string{false: say.on, true: say.off}[now.live])
 			}
+			switch n.next(busy, !now.live, time.Now()) {
+			case "busy":
+				notify(say.used[0], say.used[1])
+			case "free":
+				notify(say.free[0], say.free[1])
+			}
 		}
 		go func() {
 			tick := time.NewTicker(window.Every)
@@ -144,11 +188,14 @@ func Run() error {
 
 type words struct {
 	open, pause, resume, off, on, hide, ready, isOff, busy, looking, paused string
+	used, free                                                              [2]string
 }
 
 var (
 	english = words{"See what is running", "Pause (finish the current jobs)", "Resume", "Turn off (stop everything now)", "Turn on", "Hide this icon",
-		"your computer is free", "off", "an agent is using your computer, do not turn it off", "looking for the server", "on pause"}
+		"your computer is free", "off", "an agent is using your computer, do not turn it off", "looking for the server", "on pause",
+		[2]string{"An agent is using your computer", "Do not turn it off for now."}, [2]string{"Your computer is free", "The agents are done, you can turn it off."}}
 	french = words{"Voir ce qui tourne", "Pause (finir les calculs en cours)", "Reprendre", "Couper (tout arrêter maintenant)", "Allumer", "Masquer cette icône",
-		"ton PC est libre", "coupé", "un agent utilise ton PC, ne l'éteins pas", "recherche du serveur", "en pause"}
+		"ton PC est libre", "coupé", "un agent utilise ton PC, ne l'éteins pas", "recherche du serveur", "en pause",
+		[2]string{"Un agent utilise ton PC", "Ne l'éteins pas pour l'instant."}, [2]string{"Ton PC est libre", "Les agents ont fini, tu peux l'éteindre."}}
 )
