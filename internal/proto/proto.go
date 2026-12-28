@@ -60,6 +60,7 @@ type Job struct {
 	Item     string   `json:"item,omitempty"`
 
 	Dir        string               `json:"dir,omitempty"`
+	Label      string               `json:"label,omitempty"`       // what the job is for, in one word. Only for the figures of the hub
 	ThirdParty bool                 `json:"third_party,omitempty"` // may run on a machine that belongs to someone else
 	Agreed     bool                 `json:"agreed,omitempty"`      // the project or the command said so, not only the defaults
 	GiveUp     bool                 `json:"give_up,omitempty"`     // do not wait for machines that are all off
@@ -86,7 +87,7 @@ type Job struct {
 	Woken      *bool    `json:"woken,omitempty"` // the machine was woken up for it
 }
 
-// ForMachine drops everything a machine has no need to know, such as paths on the hub.
+// ForMachine drops everything a machine has no need to know, such as paths on the hub and the label.
 func (j Job) ForMachine() Job {
 	return Job{ID: j.ID, Command: j.Command, Outputs: j.Outputs, CPUs: j.CPUs, MemoryMB: j.MemoryMB, GPU: j.GPU,
 		Minutes: j.Minutes, Image: j.Image, Tools: j.Tools, Part: j.Part, Parts: j.Parts, Item: j.Item, Attempt: j.Attempt}
@@ -111,6 +112,7 @@ var (
 	NameRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
 	JobRE   = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$`)
 	ImageRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,40}$`)
+	LabelRE = regexp.MustCompile(`^[a-z0-9-]{1,24}$`)
 )
 
 // Home is the only directory sparebox writes to.

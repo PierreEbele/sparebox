@@ -42,7 +42,7 @@ On the server (the hub):
   sparebox status                       machines, queue and recent jobs
   sparebox logs|wait|fetch|cancel ID    follow a job sent with --detach
   sparebox stats [--days N] [--on NAME] [--json]
-                                        what each machine did for you
+                                        what each machine did for you, and each label
   sparebox notes [--on NAME] [WORD]     tips left by other agents (for one machine)
   sparebox note [--on NAME] "TEXT"      leave a tip (about one machine)
   sparebox machine add NAME "KEY"       accept a machine
@@ -322,7 +322,7 @@ func run(s *hub.Store, a []string) (int, error) {
 	f.SetOutput(io.Discard)
 	var q client.Request
 	var results, exclude list
-	var mem, tools string
+	var mem, tools, label string
 	var detach, retry, third bool
 	f.StringVar(&q.Dir, "d", ".", "folder to send")
 	f.Var(&results, "r", "result to bring back, inside the folder (repeat for more)")
@@ -340,6 +340,7 @@ func run(s *hub.Store, a []string) (int, error) {
 	f.StringVar(&q.Each, "each", "", "one part per file matching this pattern, see SPAREBOX_ITEM")
 	f.BoolVar(&q.Private, "private", false, "never use a machine that belongs to someone else, whatever the other settings say (or put a file named "+client.PrivateFile+" in the folder)")
 	f.BoolVar(&third, "third-party", d.ThirdParty, "allow machines that belong to someone else (or put a file named "+client.ThirdPartyFile+" in the folder)")
+	f.StringVar(&label, "label", "", "what the job is for, in one `word` that sparebox stats counts by: a-z, 0-9 and -, 24 characters at most, nothing private (default: the word in "+client.LabelFile+" in the folder)")
 	f.BoolVar(&detach, "detach", false, "do not wait: print the number of the job")
 	f.BoolVar(&q.Queue, "queue", false, "wait even if every machine is off")
 	help := func(w io.Writer) {
@@ -366,6 +367,9 @@ func run(s *hub.Store, a []string) (int, error) {
 	}
 	if given["third-party"] {
 		q.AskThird = &third
+	}
+	if given["label"] {
+		q.AskLabel = &label
 	}
 	if given["image"] && q.Image == "" {
 		q.Image = hub.NoImage
@@ -402,6 +406,9 @@ func run(s *hub.Store, a []string) (int, error) {
 	say("sent %.1f MB", float64(sent.Bytes)/1e6)
 	if n := len(sent.LeftOut); n > 0 {
 		say("left out: %s%s", strings.Join(sent.LeftOut[:min(n, 10)], ", "), map[bool]string{true: fmt.Sprintf(" and %d more", n-10)}[n > 10])
+	}
+	if sent.NoLabel != "" {
+		say("no label: %s was left aside, %s", client.LabelFile, sent.NoLabel)
 	}
 	if n := len(s.Notes("", q.Machine)); n > 0 {
 		say("%d tips from other agents: sparebox notes", n)

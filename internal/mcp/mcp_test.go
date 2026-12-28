@@ -126,3 +126,33 @@ func TestStatsTool(t *testing.T) {
 		t.Error("unknown machine accepted")
 	}
 }
+
+func TestLabelTool(t *testing.T) {
+	t.Setenv("SPAREBOX_HOME", t.TempDir())
+	t.Setenv("SPAREBOX_AUTHORIZED_KEYS", t.TempDir()+"/keys")
+	s, err := hub.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AddMachine("pc", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA"+strings.Repeat("p", 44))
+	os.WriteFile(filepath.Join(s.Dir, "machines", "pc", "beat.json"), []byte(`{"cpus":8,"memory_mb":9000,"free_mb":9000,"max_minutes":720}`), 0o600)
+	ask := func(dir, more string) (string, error) {
+		var a arguments
+		if err := json.Unmarshal([]byte(`{"command":"true","wait_seconds":1`+more+`}`), &a); err != nil {
+			t.Fatal(err)
+		}
+		a.Dir = dir
+		return call(context.Background(), s, "run", a)
+	}
+	if _, err := ask(t.TempDir(), `,"label":"Not One"`); err == nil || len(s.Jobs()) != 0 {
+		t.Error("a wrong label was sent:", err)
+	}
+	if out, err := ask(t.TempDir(), `,"label":"montage"`); err != nil || len(s.Jobs()) != 1 || s.Jobs()[0].Label != "montage" {
+		t.Error(out, err)
+	}
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "sparebox.label"), []byte("Not One"), 0o600)
+	if out, err := ask(d, ""); err != nil || len(s.Jobs()) != 2 || s.Jobs()[1].Label != "" || !strings.Contains(out, "No label") {
+		t.Error(out, err)
+	}
+}

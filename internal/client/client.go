@@ -33,8 +33,9 @@ type Request struct {
 	Queue        bool     // wait even if no machine is there
 	GiveUp       bool     // do not wait for machines that are all off
 	AskRetry     *bool
-	AskThird     *bool // allow machines that belong to someone else
-	Private      bool  // never on such a machine, whatever the rest says
+	AskThird     *bool   // allow machines that belong to someone else
+	Private      bool    // never on such a machine, whatever the rest says
+	AskLabel     *string // what the job is for. The file of the project says it when this is nil
 	toolsInPlace bool
 }
 
@@ -44,6 +45,7 @@ type Sent struct {
 	Bytes   int64
 	LeftOut []string // secrets and ignored files
 	Waking  []string // sleeping machines that are being woken
+	NoLabel string   // why the label of the project was left aside
 }
 
 const maxParts = 500
@@ -66,6 +68,46 @@ func private(dir string) bool {
 		}
 		dir = up
 	}
+}
+
+// LabelFile, at the root of the folder, holds the label of its jobs.
+const LabelFile = "sparebox.label"
+
+const maxLabelFile = 1 << 10
+
+const labelRule = "a label is 1 to 24 characters among a-z, 0-9 and -"
+
+func label(v string) (string, error) {
+	if v = strings.TrimSpace(v); !proto.LabelRE.MatchString(v) {
+		return "", errors.New(labelRule)
+	}
+	return v, nil
+}
+
+// labelOf reads the label of a folder. Opening a link or waiting on a pipe is out of the question: the
+// folder may come from anyone.
+func labelOf(dir string) (string, error) {
+	f, err := os.OpenFile(filepath.Join(dir, LabelFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return "", nil
+	case errors.Is(err, syscall.ELOOP):
+		return "", errors.New("it is a link")
+	case err != nil:
+		return "", errors.New("it cannot be read")
+	}
+	defer f.Close()
+	if i, err := f.Stat(); err != nil || !i.Mode().IsRegular() {
+		return "", errors.New("it is not a plain file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxLabelFile+1))
+	if err != nil {
+		return "", errors.New("it cannot be read")
+	}
+	if len(b) > maxLabelFile {
+		return "", errors.New("it is too big")
+	}
+	return label(string(b))
 }
 
 // settle fills what was not asked with the defaults of the hub. dir is the real path of the folder.
@@ -104,6 +146,14 @@ var ErrNobody = errors.New("no machine can take this job")
 
 // Submit packs the project and queues the job, or one job per part.
 func Submit(s *hub.Store, q Request) (*Sent, error) {
+	q.Label = ""
+	if q.AskLabel != nil {
+		v, err := label(*q.AskLabel)
+		if err != nil {
+			return nil, err
+		}
+		q.Label = v
+	}
 	d, err := hub.LoadDefaults()
 	if err != nil {
 		return nil, err
@@ -126,6 +176,12 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 		q.toolsInPlace = true
 	}
 	q.settle(d, dir)
+	noLabel := ""
+	if q.AskLabel == nil {
+		if q.Label, err = labelOf(dir); err != nil { // never a reason to stop a job
+			noLabel = err.Error()
+		}
+	}
 	j := q.Job
 	j.Dir = dir
 	if strings.TrimSpace(j.Command) == "" || len(j.Command) > 64<<10 {
@@ -188,7 +244,7 @@ func Submit(s *hub.Store, q Request) (*Sent, error) {
 	if q.Attached {
 		j.PID, j.PIDStart = os.Getpid(), hub.ProcStart(os.Getpid())
 	}
-	sent := &Sent{ID: cmp.Or(q.ID, hub.NewID())} // chosen before when someone has to follow it early
+	sent := &Sent{NoLabel: noLabel, ID: cmp.Or(q.ID, hub.NewID())} // chosen before when someone has to follow it early
 	if parts > 1 {
 		j.Group, j.Parts = sent.ID, parts
 	}

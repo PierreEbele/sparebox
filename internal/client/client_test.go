@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -296,6 +297,119 @@ func TestAskForEachProject(t *testing.T) {
 	for _, m := range s.Machines() {
 		if got := m.CanEver(j) == ""; got != (m.Name == "rented") {
 			t.Errorf("%s: %v", m.Name, got)
+		}
+	}
+}
+
+func TestLabel(t *testing.T) {
+	s := store(t)
+	machine(t, s, "pc", false)
+	try := func(dir string, option *string, f func(*Request)) (*Sent, []*proto.Job, error) {
+		t.Helper()
+		q := Request{Queue: true, AskLabel: option}
+		q.Dir, q.Command = dir, "true"
+		if f != nil {
+			f(&q)
+		}
+		sent, err := Submit(s, q)
+		if err != nil {
+			return nil, nil, err
+		}
+		js, err := Resolve(s, sent.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sent, js, nil
+	}
+	with := func(content string) string {
+		d := project(t, "in/1.txt", "in/2.txt", "in/3.txt")
+		os.WriteFile(filepath.Join(d, LabelFile), []byte(content), 0o644)
+		return d
+	}
+	word := func(v string) *string { return &v }
+
+	for name, c := range map[string]struct {
+		dir    string
+		option *string
+		want   string
+	}{
+		"nothing":             {project(t), nil, ""},
+		"option":              {project(t), word("montage"), "montage"},
+		"spaces around it":    {project(t), word(" build-2\n"), "build-2"},
+		"file":                {with("\r\n transcription \n"), nil, "transcription"},
+		"option over file":    {with("transcription"), word("controle"), "controle"},
+		"option over a wrong": {with("Not A Label"), word("controle"), "controle"},
+		"the longest":         {with(strings.Repeat("a", 24)), nil, strings.Repeat("a", 24)},
+	} {
+		sent, js, err := try(c.dir, c.option, nil)
+		if err != nil || js[0].Label != c.want || sent.NoLabel != "" {
+			t.Errorf("%s: %+v %v", name, js, err)
+		}
+	}
+
+	// A wrong option stops everything, even when the file is right.
+	before := len(s.Jobs())
+	for _, v := range []string{"", " ", "Montage", "contrôle", "a b", "a_b", "a\nb", "../a", strings.Repeat("a", 25)} {
+		if _, _, err := try(with("montage"), &v, nil); err == nil || !strings.Contains(err.Error(), "24 characters") {
+			t.Errorf("option %q: %v", v, err)
+		}
+	}
+	if es, _ := os.ReadDir(filepath.Join(s.Dir, "jobs")); len(es) != before {
+		t.Error("something was sent")
+	}
+
+	// A wrong file never does.
+	wrong := map[string]string{}
+	for _, v := range []string{"", "\n", "Montage", "contrôle", "a b", "a\nb", "\x00", strings.Repeat("a", 25), "montage" + strings.Repeat("\n", maxLabelFile)} {
+		wrong[strings.ToValidUTF8(v[:min(len(v), 12)], "")+"?"] = with(v)
+	}
+	other := func(f func(path string) error) string {
+		d := project(t)
+		if err := f(filepath.Join(d, LabelFile)); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	good := filepath.Join(with("montage"), LabelFile)
+	wrong["link"] = other(func(p string) error { return os.Symlink(good, p) })
+	wrong["dead link"] = other(func(p string) error { return os.Symlink("nowhere", p) })
+	wrong["folder"] = other(func(p string) error { return os.Mkdir(p, 0o755) })
+	for name, d := range wrong {
+		if sent, js, err := try(d, nil, nil); err != nil || js[0].Label != "" || sent.NoLabel == "" {
+			t.Errorf("file %q: %+v %v", name, js, err)
+		}
+	}
+	pipe := other(func(p string) error { return syscall.Mkfifo(p, 0o600) })
+	if v, err := labelOf(pipe); v != "" || err == nil {
+		t.Error("pipe:", v, err)
+	}
+	if os.Getuid() != 0 {
+		shut := with("montage")
+		os.Chmod(filepath.Join(shut, LabelFile), 0)
+		if v, err := labelOf(shut); v != "" || err == nil {
+			t.Error("no right to read it:", v, err)
+		}
+	}
+
+	// Only the folder that is sent counts, not the ones above.
+	if _, js, err := try(filepath.Join(with("montage"), "in"), nil, nil); err != nil || js[0].Label != "" {
+		t.Errorf("from a folder above: %+v %v", js, err)
+	}
+
+	for name, f := range map[string]func(*Request){
+		"each":  func(q *Request) { q.Each = "in/*.txt" },
+		"split": func(q *Request) { q.Split = 3 },
+	} {
+		for from, option := range map[string]*string{"file": nil, "option": word("montage")} {
+			_, js, err := try(with("montage"), option, f)
+			if err != nil || len(js) != 3 {
+				t.Fatal(name, js, err)
+			}
+			for _, j := range js {
+				if j.Label != "montage" {
+					t.Errorf("%s, %s: part %d has %q", name, from, j.Part, j.Label)
+				}
+			}
 		}
 	}
 }

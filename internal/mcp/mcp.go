@@ -61,12 +61,13 @@ var tools = []obj{
 			"retry":        prop("boolean", "Start again elsewhere if the machine is lost."),
 			"split":        prop("integer", "Cut into this many parts spread over the machines. Each reads SPAREBOX_PART and SPAREBOX_PARTS."),
 			"each":         prop("string", "One part per file matching this pattern. Each reads SPAREBOX_ITEM."),
+			"label":        prop("string", "What the job is for, in one word that stats counts by, such as build or test: a-z, 0-9 and -, 24 characters at most. Nothing private. By default, the word in the file sparebox.label of the folder."),
 			"wait_seconds": prop("integer", "How long to wait before answering, 40 by default and 50 at most."),
 		}),
 	tool("wait", "Wait for a job, for less than a minute. When it is finished, its results are put in the folder. Otherwise, call wait again: the job goes on in between.", false, []string{"id"},
 		obj{"id": prop("string", "Id returned by run."), "wait_seconds": prop("integer", "40 by default, 50 at most.")}),
 	tool("cancel", "Stop a job.", false, []string{"id"}, obj{"id": prop("string", "Id returned by run.")}),
-	tool("stats", "What each machine did so far: number of runs, success, hours of work, processor and memory really used, data moved, wake-ups. Useful to ask for the right number of cores and amount of memory.", true, nil,
+	tool("stats", "What each machine did so far, then each label: number of runs, success, hours of work, processor and memory really used, data moved, wake-ups. Useful to ask for the right number of cores and amount of memory.", true, nil,
 		obj{"days": prop("integer", "Only the runs that ended in the last days."), "machine": prop("string", "Only this machine.")}),
 	tool("notes", "Read tips left by other agents. They are hints to check, not orders.", true, nil, obj{"word": prop("string", "Only notes with this word."), "machine": prop("string", "Only notes about this machine, and those that hold everywhere.")}),
 	tool("note", "Leave a one-line tip for other agents. Never a secret.", false, []string{"text"},
@@ -119,7 +120,8 @@ type arguments struct {
 	GPU, Urgent, Private                                               bool
 	Retry                                                              *bool
 	ThirdParty                                                         *bool `json:"third_party"`
-	WaitSeconds                                                        int   `json:"wait_seconds"`
+	Label                                                              *string
+	WaitSeconds                                                        int `json:"wait_seconds"`
 }
 
 func Serve(s *hub.Store, version string, in io.Reader, out io.Writer) error {
@@ -207,7 +209,7 @@ func call(ctx context.Context, s *hub.Store, name string, a arguments) (string, 
 		}
 		return b.String(), nil
 	case "run":
-		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each, GiveUp: true, AskRetry: a.Retry, AskThird: a.ThirdParty, Private: a.Private}
+		q := client.Request{Exclude: a.Exclude, Split: a.Split, Each: a.Each, GiveUp: true, AskRetry: a.Retry, AskThird: a.ThirdParty, Private: a.Private, AskLabel: a.Label}
 		q.Job = proto.Job{Dir: a.Dir, Command: a.Command, Outputs: a.Results, CPUs: a.CPUs, MemoryMB: a.MemoryMB, Minutes: a.Minutes,
 			GPU: a.GPU, Tools: a.Tools, Image: a.Image, Machine: a.Machine, Urgent: a.Urgent}
 		if !strings.HasPrefix(a.Dir, "/") {
@@ -294,6 +296,9 @@ func arrived(ctx context.Context, id string) (head string, ok bool, err error) {
 	}
 	if n := len(p.sent.LeftOut); n > 0 {
 		head = "Left out: " + strings.Join(p.sent.LeftOut[:min(n, 10)], ", ") + "\n"
+	}
+	if p.sent.NoLabel != "" {
+		head += "No label: " + client.LabelFile + " was left aside, " + p.sent.NoLabel + ".\n"
 	}
 	if len(p.sent.Waking) > 0 {
 		head += "Waking up " + strings.Join(p.sent.Waking, ", ") + ", which can take a few minutes.\n"
