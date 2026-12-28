@@ -112,6 +112,9 @@ sparebox run --on pc -d . -- npm test                 # sur cette machine seulem
 sparebox run -c 4 -m 8g -t 240 -r out -- ./long.sh    # 4 cœurs, 8 Go, 4 heures
 sparebox run --gpu -r out -- python3 train.py         # carte NVIDIA, si la machine la prête
 sparebox run --detach -r out -- ./long.sh             # donne un numéro, pour logs, wait ou cancel
+sparebox run -x '*.mp4' -x cache -r out -- ./job.sh   # ne pas envoyer ces fichiers
+sparebox run --urgent -r out -- ./short.sh            # en premier dans la file
+sparebox run --queue -r out -- ./long.sh              # attend même si toutes les machines sont éteintes
 sparebox run --split 4 -- './test.sh $SPAREBOX_PART $SPAREBOX_PARTS'
 sparebox status
 ```
