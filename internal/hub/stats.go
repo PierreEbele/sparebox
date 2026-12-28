@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -16,11 +17,12 @@ import (
 )
 
 // run is one line of the ledger: one job that one machine started, whatever its end. It never says
-// what the job was. A measure that nobody took is absent, which is not the same as zero.
+// what the job was, apart from the label that its owner may have chosen. A measure that nobody took is absent, which is not the same as zero.
 type run struct {
 	Job       string    `json:"job"`
 	Attempt   int       `json:"attempt"`
 	Machine   string    `json:"machine"`
+	Label     string    `json:"label,omitempty"`
 	Started   time.Time `json:"started"`
 	Seconds   float64   `json:"seconds"`
 	Wait      *float64  `json:"wait_seconds,omitempty"`
@@ -48,7 +50,7 @@ func Ran(j *proto.Job) bool {
 }
 
 func runOf(j *proto.Job) run {
-	r := run{Job: j.ID, Attempt: j.Attempt, Machine: j.RunsOn, Started: j.Started.UTC().Round(time.Millisecond), Seconds: tenth(j.Ended.Sub(j.Started)),
+	r := run{Job: j.ID, Attempt: j.Attempt, Machine: j.RunsOn, Label: j.Label, Started: j.Started.UTC().Round(time.Millisecond), Seconds: tenth(j.Ended.Sub(j.Started)),
 		Code: j.Code, CPUs: j.CPUs, GPU: j.GPU, CPUSecond: j.CPUSeconds, PeakMB: j.PeakMB, Sent: j.Sent, Received: j.Received, Woken: j.Woken}
 	since := j.Created
 	if j.Requeued.After(since) {
@@ -175,11 +177,19 @@ type MachineUsage struct {
 	Usage
 }
 
+// LabelUsage has no name for the runs without a label. Its machines are those that had such a run.
+type LabelUsage struct {
+	Name *string `json:"name"`
+	Usage
+	Machines []MachineUsage `json:"machines"`
+}
+
 type Stats struct {
 	Version  int            `json:"version"`
 	Days     *int           `json:"days"`
 	From     *time.Time     `json:"from"`
 	To       time.Time      `json:"to"`
+	Labels   []LabelUsage   `json:"labels"`
 	Machines []MachineUsage `json:"machines"`
 	Total    Usage          `json:"total"`
 }
@@ -255,6 +265,54 @@ func (u *Usage) close() {
 	}
 }
 
+// labels sums runs up by label, then by machine. The most work comes first, and no label comes last.
+func labels(rs []*run) []LabelUsage {
+	out := []LabelUsage{}
+	for _, r := range rs {
+		i := slices.IndexFunc(out, func(l LabelUsage) bool { return l.name() == r.Label })
+		if i < 0 {
+			i = len(out)
+			out = append(out, LabelUsage{})
+			if r.Label != "" {
+				out[i].Name = &r.Label
+			}
+		}
+		l := &out[i]
+		k := slices.IndexFunc(l.Machines, func(m MachineUsage) bool { return m.Name == r.Machine })
+		if k < 0 {
+			k = len(l.Machines)
+			l.Machines = append(l.Machines, MachineUsage{Name: r.Machine})
+		}
+		l.add(r)
+		l.Machines[k].add(r)
+	}
+	for i := range out {
+		out[i].close()
+		ms := out[i].Machines
+		for k := range ms {
+			ms[k].close()
+		}
+		slices.SortFunc(ms, func(a, b MachineUsage) int {
+			return cmp.Or(cmp.Compare(b.Seconds, a.Seconds), cmp.Compare(a.Name, b.Name))
+		})
+	}
+	slices.SortFunc(out, func(a, b LabelUsage) int {
+		if (a.Name == nil) != (b.Name == nil) {
+			return map[bool]int{true: 1, false: -1}[a.Name == nil]
+		}
+		return cmp.Or(cmp.Compare(b.Seconds, a.Seconds), cmp.Compare(a.name(), b.name()))
+	})
+	return out
+}
+
+// name is empty for the runs without a label.
+func (l *LabelUsage) name() string {
+	if l.Name == nil {
+		return ""
+	}
+	return *l.Name
+}
+
 // Stats sums up the runs that ended in the last days (all of them for 0), for one machine or for each.
 func (s *Store) Stats(days int, only string) (*Stats, error) {
 	var rs []run
@@ -288,6 +346,7 @@ func (s *Store) Stats(days int, only string) (*Stats, error) {
 			name(m.Name)
 		}
 	}
+	var kept []*run
 	for i := range rs {
 		r := &rs[i]
 		if only != "" && r.Machine != only {
@@ -303,6 +362,7 @@ func (s *Store) Stats(days int, only string) (*Stats, error) {
 		}
 		u.add(r)
 		st.Total.add(r)
+		kept = append(kept, r)
 	}
 	if only != "" && len(st.Machines) == 0 {
 		return nil, fmt.Errorf("unknown machine %q", only)
@@ -311,6 +371,7 @@ func (s *Store) Stats(days int, only string) (*Stats, error) {
 		st.Machines[i].close()
 	}
 	st.Total.close()
+	st.Labels = labels(kept)
 	return st, nil
 }
 
@@ -330,7 +391,24 @@ func (st *Stats) String() string {
 	if len(st.Machines) > 1 {
 		st.Total.show(&b, "Total")
 	}
+	st.showLabels(&b)
 	return b.String()
+}
+
+// showLabels gives one line to each label, and says nothing when nobody uses them.
+func (st *Stats) showLabels(b *strings.Builder) {
+	if len(st.Labels) == 0 || st.Labels[0].Name == nil {
+		return
+	}
+	b.WriteString("\nLabels\n")
+	for i := range st.Labels {
+		l := &st.Labels[i]
+		var on []string
+		for _, m := range l.Machines {
+			on = append(on, m.Name)
+		}
+		fmt.Fprintf(b, "  %-24s %s of work, %d of %d succeeded, on %s\n", cmp.Or(l.name(), "(no label)"), span(l.Seconds), l.Succeeded, l.Runs, strings.Join(on, ", "))
+	}
 }
 
 func (u *Usage) show(b *strings.Builder, name string) {

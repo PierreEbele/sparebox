@@ -774,6 +774,37 @@ func TestStats(t *testing.T) {
 			}
 			want(t, "sparebox stats", 0, name, "3: 1 succeeded (33%), 2 failed", "of the cores given to the runs")
 			want(t, "cat .sparebox/hub/runs.jsonl | grep -c urandom", 1, "0")
+
+			// Labels: the option, the file, a wrong file, and a wrong option, which sends nothing.
+			small := "sparebox run -d " + name + " -c 0.5 -m 256m "
+			want(t, small+"--label montage -- true", 0)
+			want(t, "echo controle > "+name+"/sparebox.label; "+small+"--split 2 -- true", 0)
+			want(t, "echo Not One > "+name+"/sparebox.label; "+small+"-- true", 0, "no label: sparebox.label was left aside")
+			want(t, small+"--label 'Not One' -- echo ran", 1, "24 characters")
+			o, _ = hub(t, "sparebox stats --json --on "+name)
+			var by struct {
+				Labels []struct {
+					Name     *string
+					Runs     int
+					Machines []struct{ Name string }
+				}
+			}
+			if err := json.Unmarshal([]byte(o), &by); err != nil {
+				t.Fatal(err, o)
+			}
+			got := map[string]int{}
+			for _, l := range by.Labels {
+				n := "none"
+				if l.Name != nil {
+					n = *l.Name
+				}
+				if got[n] = l.Runs; len(l.Machines) != 1 || l.Machines[0].Name != name {
+					t.Error("machines of", n, o)
+				}
+			}
+			if len(got) != 3 || got["montage"] != 1 || got["controle"] != 2 || got["none"] != 4 {
+				t.Error(got, o)
+			}
 		})
 	}
 }
