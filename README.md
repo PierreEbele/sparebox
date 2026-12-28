@@ -239,7 +239,24 @@ desktop
 - A wake-up counts when a job started after it.
 - What nobody measured is said to be so, and is never counted as zero. Processor and memory are read by the machine, outside the box, so they need a recent version there, and Linux 5.19 for memory.
 
-The figures come from `~/.sparebox/hub/runs.jsonl`: one line for each run, without the command, the folder or any file name.
+#### Labels
+
+To know what the work was for, give each job a label, in one word:
+
+```bash
+sparebox run --label build -r dist -- npm run build
+echo build > sparebox.label                            # or once for the whole folder
+```
+
+- A label is 1 to 24 characters among `a-z`, `0-9` and `-`. The words are yours to choose.
+- The file is read at the root of the folder that is sent, not in the ones above. The option wins over it.
+- A wrong label in the option is an error, and nothing is sent. A wrong file is only a warning: the job goes without a label.
+- With `--split` and `--each`, every part has the label. So does a job started again elsewhere.
+- It is not part of what a machine is asked to do. The file `sparebox.label`, however, is copied with the rest of the folder.
+
+`sparebox stats` then ends with one line for each label. The runs from before are counted without a label.
+
+The figures come from `~/.sparebox/hub/runs.jsonl`: one line for each run, without the command, the folder or any file name. It does hold the label of the job, if you give one: write nothing private there.
 
 `sparebox stats --json` is meant for programs. Every field is always there, `null` when nothing was measured. A later version may add fields. If one had to change, `version` would too.
 
@@ -249,6 +266,7 @@ The figures come from `~/.sparebox/hub/runs.jsonl`: one line for each run, witho
 | `days`, `from`, `to` | What was asked with `--days`, or `null`. Start of the period, or of the first run. Now |
 | `machines` | One object for each machine, with its `name` and the fields below. Removed machines stay |
 | `total` | The same fields for all of them, without `name` |
+| `labels` | One object for each label that has a run: its `name`, or `null` for the runs without a label, the fields below, and its own `machines`. The most work first, and `null` last. Empty when there is no run |
 | `runs`, `succeeded`, `failed`, `cancelled` | Numbers of runs. The last three add up to the first |
 | `gpu_runs` | Runs that asked for the graphics card |
 | `seconds` | Work |
@@ -259,6 +277,13 @@ The figures come from `~/.sparebox/hub/runs.jsonl`: one line for each run, witho
 | `wakes` | Wake-ups |
 | `longest` | `job`, `machine`, `started` and `seconds` of the longest run, or `null` |
 | `measured` | `wait`, `cpu`, `memory`, `data`, `wakes`: on how many runs each figure stands |
+
+```json
+"labels": [
+  { "name": "montage", "runs": 12, "...": "...", "machines": [ { "name": "desktop", "runs": 12, "...": "..." } ] },
+  { "name": null, "runs": 3, "...": "...", "machines": [ { "name": "desktop", "runs": 3, "...": "..." } ] }
+]
+```
 
 ## Security
 

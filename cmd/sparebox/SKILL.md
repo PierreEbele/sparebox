@@ -24,6 +24,7 @@ sparebox run -d . -r out -c 4 -m 8g -t 240 -- ./long-job.sh
   ```
 - Only what you name with `-r` comes back. `-r .` is refused.
 - `.env` files, keys, credentials and `.git` are never sent. Add patterns to `.spareboxignore`, or use `-x`.
+- **Give every job a label**, with `--label WORD` or a file `sparebox.label` holding the word at the root of the folder: `sparebox stats` tells what the work was for. `montage` if the job makes the video, even if it also transcribes or checks; `transcription` if it only turns speech into text; `controle` if it only runs checks or makes contact sheets; `autre` for anything else. Never write anything private in it.
 - Ask for what you need: `-c` cores (2), `-m` memory (4g), `-t` minutes (120, 720 at most), `--gpu` for the NVIDIA card.
 - The folder is `/work` in the box. The rest is read-only, apart from `/tmp`, which counts as memory.
 

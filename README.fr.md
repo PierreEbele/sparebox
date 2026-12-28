@@ -239,7 +239,24 @@ desktop
 - Un réveil compte quand un calcul a commencé juste après.
 - Ce que personne n'a mesuré est indiqué comme tel, et ne compte jamais comme zéro. Le processeur et la mémoire sont lus par la machine, hors de la boîte : il y faut donc une version récente, et Linux 5.19 pour la mémoire.
 
-Les chiffres viennent de `~/.sparebox/hub/runs.jsonl` : une ligne par calcul, sans la commande, ni le dossier, ni aucun nom de fichier.
+#### Étiquettes
+
+Pour savoir à quoi a servi le travail, donnez une étiquette à chaque calcul, en un mot :
+
+```bash
+sparebox run --label build -r dist -- npm run build
+echo build > sparebox.label                            # ou une fois pour tout le dossier
+```
+
+- Une étiquette fait de 1 à 24 caractères parmi `a-z`, `0-9` et `-`. Vous choisissez vos mots.
+- Le fichier est lu à la racine du dossier envoyé, pas dans les dossiers au-dessus. L'option passe avant lui.
+- Une étiquette invalide dans l'option est une erreur, et rien ne part. Un fichier invalide ne donne qu'un avertissement : le calcul part sans étiquette.
+- Avec `--split` et `--each`, chaque morceau a l'étiquette. Un calcul relancé ailleurs aussi.
+- Elle ne fait pas partie de ce qui est demandé à la machine. Le fichier `sparebox.label`, lui, est copié avec le reste du dossier.
+
+`sparebox stats` se termine alors par une ligne par étiquette. Les calculs d'avant comptent sans étiquette.
+
+Les chiffres viennent de `~/.sparebox/hub/runs.jsonl` : une ligne par calcul, sans la commande, ni le dossier, ni aucun nom de fichier. Elle contient par contre l'étiquette du calcul, si vous en mettez une : n'y écrivez rien de privé.
 
 `sparebox stats --json` est fait pour les programmes. Chaque champ est toujours présent, à `null` quand rien n'a été mesuré. Une version future peut ajouter des champs. Si l'un d'eux devait changer, `version` changerait aussi.
 
@@ -249,6 +266,7 @@ Les chiffres viennent de `~/.sparebox/hub/runs.jsonl` : une ligne par calcul, sa
 | `days`, `from`, `to` | Ce qui a été demandé avec `--days`, ou `null`. Début de la période, ou du premier calcul. Maintenant |
 | `machines` | Un objet par machine, avec son nom (`name`) et les champs ci-dessous. Les machines retirées restent |
 | `total` | Les mêmes champs pour toutes, sans `name` |
+| `labels` | Un objet par étiquette qui a au moins un calcul : son nom (`name`), ou `null` pour les calculs sans étiquette, les champs ci-dessous, et ses propres `machines`. Le plus de travail d'abord, et `null` en dernier. Vide s'il n'y a aucun calcul |
 | `runs`, `succeeded`, `failed`, `cancelled` | Nombres de calculs : tous, réussis, ratés, annulés. Les trois derniers font le premier |
 | `gpu_runs` | Calculs qui ont demandé la carte graphique |
 | `seconds` | Temps de travail |
@@ -259,6 +277,13 @@ Les chiffres viennent de `~/.sparebox/hub/runs.jsonl` : une ligne par calcul, sa
 | `wakes` | Réveils |
 | `longest` | `job`, `machine`, `started` et `seconds` du plus long calcul, ou `null` |
 | `measured` | `wait`, `cpu`, `memory`, `data`, `wakes` : sur combien de calculs repose chaque chiffre |
+
+```json
+"labels": [
+  { "name": "montage", "runs": 12, "...": "...", "machines": [ { "name": "desktop", "runs": 12, "...": "..." } ] },
+  { "name": null, "runs": 3, "...": "...", "machines": [ { "name": "desktop", "runs": 3, "...": "..." } ] }
+]
+```
 
 ## Sécurité
 
